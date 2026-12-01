@@ -13,6 +13,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tracing::{info, warn};
 
+use nodelite_proto::config::redact_url_for_logs;
 use nodelite_proto::{
     AgentConfig, AgentLogEntry, AgentLogsMessage, NoticeLevel, ServerNoticeCode, WireMessage,
     truncate_to_byte_boundary,
@@ -162,8 +163,9 @@ where
                         level,
                         retry_log_message(&error, &reason, delay, token_expired_attempt),
                     );
+                    let server_endpoint = redact_url_for_logs(&config.server);
                     warn!(
-                        server = %config.server,
+                        server = %server_endpoint,
                         delay_secs = delay.as_secs(),
                         established_session = error.established_session,
                         token_expired = error.token_expired,

@@ -1,14 +1,58 @@
 //! Reconnect and buffered log regressions.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::time::Duration;
 
-use nodelite_proto::{NoticeLevel, ServerNoticeCode};
+use anyhow::Context;
+use futures::{SinkExt, StreamExt};
+use nodelite_proto::{
+    AgentConfig, NodeIdentity, NoticeLevel, ServerNoticeCode, ServerNoticeMessage, WireMessage,
+};
+use tokio::net::TcpListener;
+use tokio::sync::oneshot;
+use tokio_tungstenite::{accept_async, tungstenite::Message};
+
+use crate::collector::new_collector;
 
 use super::{
     AgentLogBuffer, MAX_PENDING_AGENT_LOGS, SessionError, reconnect_delay, retry_log_message,
-    server_notice_reports_token_expired, token_expired_reconnect_delay,
+    run_session, server_notice_reports_token_expired, token_expired_reconnect_delay,
 };
+
+fn test_agent_config(server: String) -> AgentConfig {
+    AgentConfig {
+        node_id: "audit-node".to_string(),
+        node_label: "Audit Node".to_string(),
+        server,
+        token: "synthetic-agent-token".to_string(),
+        report_interval_secs: 60,
+        ignored_filesystems: vec![],
+        hostname_override: None,
+        tags: vec![],
+        connect_timeout_secs: 1,
+        auth_timeout_secs: 1,
+        send_timeout_secs: 1,
+        inbound_timeout_secs: 1,
+        max_incoming_message_bytes: 64 * 1024,
+        insecure_transport_warn_interval_secs: 900,
+    }
+}
+
+fn test_identity() -> NodeIdentity {
+    NodeIdentity {
+        node_id: "audit-node".to_string(),
+        node_label: "Audit Node".to_string(),
+        hostname: "audit-host".to_string(),
+        os: "test".to_string(),
+        kernel_version: None,
+        cpu_model: None,
+        cpu_cores: 1,
+        agent_version: "test".to_string(),
+        boot_time: None,
+        tags: vec![],
+    }
+}
 
 #[test]
 fn reconnect_delay_is_within_jitter_window_and_disperses() {
@@ -153,4 +197,129 @@ fn agent_log_buffer_trims_existing_overflow_in_one_pass() {
         buffer.entries.back().map(|entry| entry.message.as_str()),
         Some("after-overflow")
     );
+}
+
+#[tokio::test]
+async fn session_connection_timeout_redacts_server_url_from_error_and_retry_log()
+-> anyhow::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let (release_tx, release_rx) = oneshot::channel();
+    let peer = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await?;
+        let _stream = stream;
+        let _ = release_rx.await;
+        Ok::<_, anyhow::Error>(())
+    });
+    let mut config = test_agent_config(format!(
+        "ws://{address}/private-path?token=audit-marker#audit-fragment"
+    ));
+    let mut collector = new_collector();
+    let mut logs = AgentLogBuffer::default();
+
+    let error = run_session(
+        &mut config,
+        &mut collector,
+        &test_identity(),
+        Path::new("."),
+        &mut logs,
+    )
+    .await
+    .expect_err("a peer that never completes the WebSocket handshake must time out");
+    let _ = release_tx.send(());
+    peer.await??;
+
+    assert!(error.to_string().contains("timed out connecting"));
+    let retry = retry_log_message(&error, &error.source.to_string(), Duration::from_secs(1), 0);
+    for text in std::iter::once(error.to_string())
+        .chain(std::iter::once(retry))
+        .chain(logs.entries.iter().map(|entry| entry.message.clone()))
+    {
+        for marker in ["private-path", "audit-marker", "audit-fragment"] {
+            assert!(!text.contains(marker), "{marker} leaked in {text}");
+        }
+    }
+    assert_eq!(logs.entries.len(), 1);
+    assert!(
+        logs.entries[0]
+            .message
+            .contains(&format!("ws://{address}/"))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn authenticated_session_log_redacts_server_url_query() -> anyhow::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let peer = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await?;
+        let mut socket = accept_async(stream).await?;
+        let hello = socket.next().await.context("Agent Hello")??;
+        let Message::Text(hello) = hello else {
+            anyhow::bail!("Agent Hello must be text")
+        };
+        anyhow::ensure!(matches!(
+            serde_json::from_str::<WireMessage>(&hello)?,
+            WireMessage::Hello(_)
+        ));
+        let notice = WireMessage::ServerNotice(ServerNoticeMessage {
+            level: NoticeLevel::Info,
+            code: None,
+            message: "authenticated".to_string(),
+        });
+        socket
+            .send(Message::Text(serde_json::to_string(&notice)?.into()))
+            .await?;
+        loop {
+            let frame = socket.next().await.context("Agent logs")??;
+            let Message::Text(text) = frame else {
+                continue;
+            };
+            if let WireMessage::AgentLogs(logs) = serde_json::from_str(&text)?
+                && !logs.entries.is_empty()
+            {
+                socket.close(None).await?;
+                return Ok::<_, anyhow::Error>(logs.entries);
+            }
+        }
+    });
+    let mut config = test_agent_config(format!(
+        "ws://{address}/private-path?token=audit-marker#audit-fragment"
+    ));
+    let mut collector = new_collector();
+    let mut logs = AgentLogBuffer::default();
+
+    let _ = run_session(
+        &mut config,
+        &mut collector,
+        &test_identity(),
+        Path::new("."),
+        &mut logs,
+    )
+    .await
+    .expect_err("the test server closes after authenticating");
+    let agent_logs = peer.await??;
+
+    let messages = agent_logs
+        .iter()
+        .map(|entry| entry.message.as_str())
+        .collect::<Vec<_>>();
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.starts_with("connecting to "))
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.starts_with("authenticated with "))
+    );
+    for message in messages {
+        for marker in ["private-path", "audit-marker", "audit-fragment"] {
+            assert!(!message.contains(marker), "{marker} leaked in {message}");
+        }
+        assert!(message.contains(&format!("ws://{address}/")));
+    }
+    Ok(())
 }

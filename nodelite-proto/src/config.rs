@@ -31,6 +31,8 @@ use self::defaults::{
 };
 use self::raw::RawAgentConfigFile;
 
+pub use self::helpers::redact_url_for_logs;
+
 #[cfg(feature = "server-config")]
 pub use self::server::{
     AgentLogsConfig, AuditConfig, GeoIpConfig, GeoIpEdition, GeoIpProvider, MetricsConfig,

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::Parser;
+use nodelite_proto::config::redact_url_for_logs;
 use nodelite_proto::{NoticeLevel, uses_insecure_remote_url};
 use tokio::time::{MissedTickBehavior, interval};
 use tracing::{info, warn};
@@ -125,7 +126,7 @@ fn spawn_insecure_transport_warning(
         loop {
             ticker.tick().await;
             warn!(
-                server = %server_url,
+                server = %redact_url_for_logs(&server_url),
                 "agent is configured without TLS; use a wss:// server URL in production",
             );
         }

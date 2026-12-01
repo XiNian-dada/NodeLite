@@ -28,6 +28,22 @@ pub(super) fn validate_url(field: &str, value: &str, schemes: &[&str]) -> Result
     Ok(())
 }
 
+/// 返回可用于日志的 URL endpoint；凭据、路径、query 与 fragment 都会被移除。
+pub fn redact_url_for_logs(value: &str) -> String {
+    let Ok(mut url) = Url::parse(value) else {
+        return "<invalid endpoint>".to_string();
+    };
+    if url.host_str().is_none() || url.set_username("").is_err() || url.set_password(None).is_err()
+    {
+        return "<invalid endpoint>".to_string();
+    }
+
+    url.set_path("/");
+    url.set_query(None);
+    url.set_fragment(None);
+    url.to_string()
+}
+
 pub(super) fn normalize_tags(field: &str, values: Vec<String>) -> Result<Vec<String>, ConfigError> {
     let values = normalize_string_list(values);
     validate_tag_list(field, &values, MAX_NODE_TAGS, MAX_NODE_TAG_BYTES)?;
@@ -56,6 +72,33 @@ mod tests {
         let error = validate_url("agent.server", "not a url", &["ws"])
             .expect_err("malformed urls should fail");
         assert!(error.to_string().contains("invalid agent.server"));
+    }
+
+    #[test]
+    fn redact_url_for_logs_removes_credentials_path_query_and_fragment() {
+        let endpoint = redact_url_for_logs(
+            "wss://audit-user:audit-secret@example.invalid:8443/private-path?token=audit-marker#audit-fragment",
+        );
+
+        assert_eq!(endpoint, "wss://example.invalid:8443/");
+        for marker in [
+            "audit-user",
+            "audit-secret",
+            "private-path",
+            "audit-marker",
+            "audit-fragment",
+        ] {
+            assert!(!endpoint.contains(marker), "{marker} leaked in {endpoint}");
+        }
+    }
+
+    #[test]
+    fn redact_url_for_logs_preserves_ipv6_endpoint_and_hides_invalid_input() {
+        assert_eq!(
+            redact_url_for_logs("wss://user:secret@[2001:db8::1]:9443/path?key=value#part"),
+            "wss://[2001:db8::1]:9443/"
+        );
+        assert_eq!(redact_url_for_logs("audit-secret"), "<invalid endpoint>");
     }
 
     #[test]

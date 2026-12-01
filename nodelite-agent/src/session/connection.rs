@@ -10,6 +10,7 @@ use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use tracing::{info, warn};
 
+use nodelite_proto::config::redact_url_for_logs;
 use nodelite_proto::{
     AgentConfig, HelloMessage, NetworkThrottleMessage, NodeIdentity, NoticeLevel, PingMessage,
     PongMessage, RefreshTokenResponseMessage, ServerNoticeMessage, WIRE_PROTOCOL_VERSION,
@@ -62,10 +63,8 @@ pub async fn run_session(
     {
         config.token = saved.token;
     }
-    log_buffer.push(
-        NoticeLevel::Info,
-        format!("connecting to {}", config.server),
-    );
+    let endpoint = redact_url_for_logs(&config.server);
+    log_buffer.push(NoticeLevel::Info, format!("connecting to {endpoint}"));
     let (socket, _) = timeout(
         Duration::from_secs(config.connect_timeout_secs),
         crate::tls::connect(
@@ -74,13 +73,8 @@ pub async fn run_session(
         ),
     )
     .await
-    .map_err(|_| session_error(false, anyhow!("timed out connecting to {}", config.server)))?
-    .map_err(|error| {
-        session_error(
-            false,
-            anyhow!("failed to connect to {}: {error}", config.server),
-        )
-    })?;
+    .map_err(|_| session_error(false, anyhow!("timed out connecting to {endpoint}")))?
+    .map_err(|error| session_error(false, anyhow!("failed to connect to {endpoint}: {error}")))?;
     let (sender, receiver) = socket.split();
     let mut session = Session {
         sender: TimedSender::new(sender, Duration::from_secs(config.send_timeout_secs)),
@@ -271,7 +265,10 @@ impl Session<'_> {
             self.traffic.probe();
             self.logs.push(
                 NoticeLevel::Info,
-                format!("authenticated with {}", self.config.server),
+                format!(
+                    "authenticated with {}",
+                    redact_url_for_logs(&self.config.server)
+                ),
             );
         }
         if server_notice_reports_token_expired(level, code, &message) {
