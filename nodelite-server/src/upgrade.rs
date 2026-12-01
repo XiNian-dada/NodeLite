@@ -21,11 +21,15 @@ pub enum UpgradeError {
     UnsupportedPath,
 }
 
-pub(crate) async fn print_upgrade_manifest(config_path: &Path) -> Result<(), UpgradeError> {
+pub(crate) async fn print_upgrade_manifest(
+    config_path: &Path,
+    target_config_path: Option<&Path>,
+) -> Result<(), UpgradeError> {
     let content = tokio::fs::read_to_string(config_path).await?;
     // TOML 解析错误片段可能包含明文密码，直接透传会导致凭据泄漏到更新日志中。
     let config = parse_server_config(&content).map_err(|_| UpgradeError::Config)?;
-    let manifest = render_manifest(config_path, &config, &std::env::current_dir()?)?;
+    let manifest_config_path = target_config_path.unwrap_or(config_path);
+    let manifest = render_manifest(manifest_config_path, &config, &std::env::current_dir()?)?;
     io::stdout().lock().write_all(manifest.as_bytes())?;
     Ok(())
 }

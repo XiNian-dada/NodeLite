@@ -82,9 +82,11 @@ pub async fn cli_main() -> std::result::Result<(), CliError> {
             install_agent_command(cli.config.as_path(), args).await
         }
         Some(Command::UpgradeAgent) => upgrade_agent_command(cli.config.as_path()).await,
-        Some(Command::UpgradeManifest) => upgrade::print_upgrade_manifest(cli.config.as_path())
-            .await
-            .map_err(CliError::from),
+        Some(Command::UpgradeManifest { target_config }) => {
+            upgrade::print_upgrade_manifest(cli.config.as_path(), target_config.as_deref())
+                .await
+                .map_err(CliError::from)
+        }
         None => startup::run_server(cli.config.as_path())
             .await
             .map_err(|source| CliError::RunServer { source }),

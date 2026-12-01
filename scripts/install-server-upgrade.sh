@@ -46,7 +46,8 @@ verify_candidate_version() {
 }
 
 read_upgrade_manifest() {
-  (cd "$1" && timeout --kill-after=5 20 "$TMP_BIN" --config "$2" upgrade-manifest) >"$3" \
+  (cd "$1" && timeout --kill-after=5 20 "$TMP_BIN" --config "$2" \
+    upgrade-manifest --target-config "$4") >"$3" \
     || fail "candidate cannot describe compatible upgrade files"
   [ "$(wc -c <"$3")" -le 1048576 ] || fail "upgrade manifest exceeds size limit"
   awk '
@@ -79,7 +80,7 @@ prepare_upgrade_config() {
     render_server_config >"$TMP_NEXT_CONFIG"
   fi
   complete_server_config_defaults "$TMP_NEXT_CONFIG"
-  read_upgrade_manifest "$INSTALL_ROOT" "$TMP_NEXT_CONFIG" "$TMP_MANIFEST"
+  read_upgrade_manifest "$INSTALL_ROOT" "$TMP_NEXT_CONFIG" "$TMP_MANIFEST" "$CONFIG_PATH"
   UPGRADE_READY_URL="$(sed -n 's/^ready_url=//p' "$TMP_MANIFEST")"
 }
 
@@ -144,7 +145,7 @@ begin_upgrade() {
     if [ -z "$CURRENT_INSTALL_ROOT" ] || [ ! -f "$CURRENT_CONFIG_PATH" ]; then
       fail "existing files require a readable server config and WorkingDirectory before replacement"
     fi
-    read_upgrade_manifest "$CURRENT_INSTALL_ROOT" "$CURRENT_CONFIG_PATH" "$TMP_OLD_MANIFEST"
+    read_upgrade_manifest "$CURRENT_INSTALL_ROOT" "$CURRENT_CONFIG_PATH" "$TMP_OLD_MANIFEST" "$CURRENT_CONFIG_PATH"
     UPGRADE_OLD_READY_URL="$(sed -n 's/^ready_url=//p' "$TMP_OLD_MANIFEST")"
     upgrade_previous_state="$(timeout --kill-after=2 5 systemctl show \
       --property=ActiveState --value "$SERVICE_NAME.service")" \
@@ -157,7 +158,7 @@ begin_upgrade() {
     UPGRADE_STARTED=1
     stop_upgrade_service || fail "could not stop the existing service for a consistent backup"
     # Settings may have changed while downloads were in progress.
-    read_upgrade_manifest "$CURRENT_INSTALL_ROOT" "$CURRENT_CONFIG_PATH" "$TMP_OLD_MANIFEST"
+    read_upgrade_manifest "$CURRENT_INSTALL_ROOT" "$CURRENT_CONFIG_PATH" "$TMP_OLD_MANIFEST" "$CURRENT_CONFIG_PATH"
     UPGRADE_OLD_READY_URL="$(sed -n 's/^ready_url=//p' "$TMP_OLD_MANIFEST")"
   else
     UPGRADE_STARTED=1

@@ -63,7 +63,11 @@ pub(crate) enum Command {
     /// 打印就地升级 Agent 所需的命令。
     UpgradeAgent,
     /// 列出升级备份文件与就绪探针,不启动服务或迁移数据库。
-    UpgradeManifest,
+    UpgradeManifest {
+        /// 最终安装配置路径；省略时使用 `--config` 路径。
+        #[arg(long)]
+        target_config: Option<PathBuf>,
+    },
 }
 
 /// 节点相关命令的共享参数。
@@ -248,7 +252,25 @@ password = "StrongPassword!123"
             format!("nodelite-server {}\n", crate::server_build_version())
         );
         let manifest = Cli::parse_from(["nodelite-server", "upgrade-manifest"]);
-        assert!(matches!(manifest.command, Some(Command::UpgradeManifest)));
+        assert!(matches!(
+            manifest.command,
+            Some(Command::UpgradeManifest {
+                target_config: None
+            })
+        ));
+        let manifest = Cli::parse_from([
+            "nodelite-server",
+            "--config",
+            "/tmp/staging/server.toml",
+            "upgrade-manifest",
+            "--target-config",
+            "/opt/nodelite/config/server.toml",
+        ]);
+        assert!(matches!(
+            manifest.command,
+            Some(Command::UpgradeManifest { target_config: Some(path) })
+                if path == std::path::Path::new("/opt/nodelite/config/server.toml")
+        ));
     }
 
     #[test]

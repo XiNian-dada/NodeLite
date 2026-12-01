@@ -24,10 +24,11 @@ def configuration():
     return path, tomllib.loads(path.read_text())
 
 
-def manifest(path, config):
+def manifest(path, target_config_path, config):
     server = config["server"]
     paths = set()
-    for filename in (path, server["node_registry_path"], server["snapshot_path"],
+    for filename in (target_config_path, target_config_path.with_name("passkeys.json"),
+                     server["node_registry_path"], server["snapshot_path"],
                      config.get("geoip", {}).get("database_path", "data/geoip.mmdb")):
         filename = Path(filename)
         paths.update((filename.absolute(), filename.resolve()))
@@ -137,7 +138,8 @@ if __name__ == "__main__":
         sys.exit(0)
     config_path, parsed = configuration()
     if "upgrade-manifest" in sys.argv:
-        manifest(config_path, parsed)
+        target_config_path = Path(sys.argv[sys.argv.index("--target-config") + 1])
+        manifest(config_path, target_config_path, parsed)
         sys.exit(0)
     marker = ROOT / "running"
     marker.write_text(str(os.getpid()))

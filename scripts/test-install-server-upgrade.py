@@ -175,6 +175,11 @@ enabled = false
 database_path = "{self.data}/geoip.mmdb"
 """)
         self.config.chmod(0o600)
+        self.passkeys = self.config.parent / "passkeys.json"
+        self.passkeys.write_bytes(b"original passkey credentials")
+        self.passkeys.chmod(0o600)
+        self.staging_passkeys = self.root / "passkeys.json"
+        self.staging_passkeys.write_bytes(b"temporary staging sentinel")
         self.old_config = self.config.read_bytes()
         for path, content in ((self.config.parent / "server.json", b'{"nodes":[]}'),
                               (self.data / "snapshot.json", b'{"before":true}'),
@@ -291,6 +296,8 @@ WantedBy=multi-user.target
                     archived[original] = content.extractfile(str(original)).read()
         assert archived[self.binary] == self.old_binary
         assert archived[self.config] == self.old_config
+        assert archived[self.passkeys] == b"original passkey credentials"
+        assert self.staging_passkeys not in archived, "staging sentinel entered the upgrade backup"
         for suffix in ("", "-wal"):
             path = Path(str(self.data / "history.sqlite3") + suffix)
             assert archived[path] == self.original_files[path], f"incompatible SQLite backup: {path}"
