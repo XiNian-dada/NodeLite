@@ -27,8 +27,6 @@ pub(super) struct MemoryStatistics {
     pub(super) total_bytes: u64,
 }
 
-pub(super) struct IfAddrsGuard(*mut libc::ifaddrs);
-
 /// 每次 `mach_host_self` 都会给 host port 增加一个发送权限引用，必须成对释放。
 pub(super) struct HostPort(libc::mach_port_t);
 
@@ -324,31 +322,6 @@ pub(super) fn collect_interface_data(index: u16) -> Result<IfMibData> {
     }
     // SAFETY: sysctl 执行成功且报告足够字节，完整初始化了 IfMibData 结构体。
     Ok(unsafe { if_data.assume_init() })
-}
-
-pub(super) fn get_ifaddrs() -> Result<IfAddrsGuard> {
-    let mut addrs: *mut libc::ifaddrs = ptr::null_mut();
-    // SAFETY: addrs 为合法输出指针。成功后该链表所有权转移给 IfAddrsGuard 负责 freeifaddrs 释放。
-    let result = unsafe { libc::getifaddrs(&mut addrs) };
-    if result != 0 || addrs.is_null() {
-        return Err(anyhow!("getifaddrs failed"));
-    }
-    Ok(IfAddrsGuard(addrs))
-}
-
-impl IfAddrsGuard {
-    pub(super) fn as_ptr(&self) -> *mut libc::ifaddrs {
-        self.0
-    }
-}
-
-impl Drop for IfAddrsGuard {
-    fn drop(&mut self) {
-        // SAFETY: IfAddrsGuard 仅在 getifaddrs 成功后构造，self.0 是需要单次释放的匹配链表头。
-        unsafe {
-            libc::freeifaddrs(self.0);
-        }
-    }
 }
 
 impl HostPort {

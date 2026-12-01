@@ -177,6 +177,7 @@ fn iflist2_parser_ignores_truncated_headers() {
 
     assert_eq!(totals.rx_bytes, 0);
     assert_eq!(totals.tx_bytes, 0);
+    assert_eq!(totals.tx_dropped_packets, None);
     assert!(indices.is_empty());
 }
 

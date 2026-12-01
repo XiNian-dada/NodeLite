@@ -1,7 +1,6 @@
 //! 基于系统调用封装的 macOS 指标聚合模块。
 
 use std::collections::HashSet;
-use std::ffi::CStr;
 use std::mem;
 use std::ptr;
 use std::time::Instant;
@@ -46,16 +45,6 @@ impl NetworkInterfaceSignature {
             .collect::<Vec<_>>();
         parts.sort();
         Self(parts)
-    }
-
-    fn from_names(mut names: Vec<String>) -> Self {
-        names.sort();
-        Self(
-            names
-                .into_iter()
-                .map(|name| format!("name:{name}"))
-                .collect(),
-        )
     }
 }
 
@@ -152,14 +141,17 @@ fn ignored_mount_point(mount_point: &str) -> bool {
 }
 
 pub(super) fn collect_network_totals(cache: &mut NetworkInterfaceCache) -> Result<NetworkReading> {
-    collect_network_totals_via_sysctl(cache).or_else(|error| {
-        warn!(
-            error = ?error,
-            "failed to read macOS network counters via sysctl; falling back to getifaddrs",
-        );
-        cache.clear();
-        collect_network_totals_via_ifaddrs()
-    })
+    match collect_network_totals_via_sysctl(cache) {
+        Ok(reading) => Ok(reading),
+        Err(error) => {
+            cache.clear();
+            warn!(
+                error = ?error,
+                "failed to read macOS 64-bit network counters; holding the last trusted sample",
+            );
+            Err(error)
+        }
+    }
 }
 
 pub(super) fn compute_network_metrics_if_same_interfaces(
@@ -349,62 +341,4 @@ impl NetworkInterfaceCache {
         self.list_len = None;
         self.indices.clear();
     }
-}
-
-fn collect_network_totals_via_ifaddrs() -> Result<NetworkReading> {
-    let addrs = syscall::get_ifaddrs()?;
-
-    let mut seen_names = HashSet::new();
-    let mut sampled_names = Vec::new();
-    let mut rx_bytes = 0_u64;
-    let mut tx_bytes = 0_u64;
-    let mut rx_packets = 0_u64;
-    let mut tx_packets = 0_u64;
-    let mut rx_dropped_packets = 0_u64;
-    let mut current = addrs.as_ptr();
-    while !current.is_null() {
-        // SAFETY: `current` 起始于 `getifaddrs` 返回的链表头，沿着 `ifa_next` 步进，
-        // `addrs` 的生命周期确保整个链表内存有效。
-        let iface = unsafe { &*current };
-        let address_family = if iface.ifa_addr.is_null() {
-            None
-        } else {
-            // SAFETY: `ifa_addr` 已校验非空，属于受 `addrs` 保护的有效 `getifaddrs` 节点。
-            Some(unsafe { (*iface.ifa_addr).sa_family as i32 })
-        };
-        if !iface.ifa_addr.is_null()
-            && address_family == Some(libc::AF_LINK)
-            && iface.ifa_flags & libc::IFF_LOOPBACK as u32 == 0
-            && iface.ifa_flags & libc::IFF_UP as u32 != 0
-            && !iface.ifa_data.is_null()
-        {
-            // SAFETY: macOS `getifaddrs` 在链表生命周期内提供以 NUL 结尾的有效 `ifa_name` 接口名。
-            let name = unsafe { CStr::from_ptr(iface.ifa_name) }
-                .to_string_lossy()
-                .into_owned();
-            if seen_names.insert(name.clone()) {
-                sampled_names.push(name);
-                // SAFETY: 针对非空 `ifa_data` 的 AF_LINK 条目，macOS 存储了该接口的有效 `if_data` 计数块。
-                let data = unsafe { &*(iface.ifa_data as *const libc::if_data) };
-                rx_bytes = rx_bytes.saturating_add(u64::from(data.ifi_ibytes));
-                tx_bytes = tx_bytes.saturating_add(u64::from(data.ifi_obytes));
-                rx_packets = rx_packets.saturating_add(u64::from(data.ifi_ipackets));
-                tx_packets = tx_packets.saturating_add(u64::from(data.ifi_opackets));
-                rx_dropped_packets = rx_dropped_packets.saturating_add(u64::from(data.ifi_iqdrops));
-            }
-        }
-        current = iface.ifa_next;
-    }
-
-    Ok(NetworkReading {
-        totals: NetworkTotals {
-            rx_bytes,
-            tx_bytes,
-            rx_packets,
-            tx_packets,
-            rx_dropped_packets,
-            tx_dropped_packets: None,
-        },
-        signature: NetworkInterfaceSignature::from_names(sampled_names),
-    })
 }
