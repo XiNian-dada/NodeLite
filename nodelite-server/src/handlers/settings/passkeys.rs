@@ -1,7 +1,9 @@
 //! 账户通行密钥（Passkey / WebAuthn）注册与注销设置路由。
 
+use std::net::SocketAddr;
+
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use tracing::error;
@@ -73,6 +75,7 @@ pub(crate) async fn finish_passkey_registration(
 pub(crate) async fn delete_passkey(
     State(state): State<AppState>,
     Path(passkey_id): Path<Uuid>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<DeletePasskeyRequest>,
 ) -> Response {
@@ -83,13 +86,34 @@ pub(crate) async fn delete_passkey(
     let Some(current_auth) = current_auth else {
         return settings_json_error(StatusCode::CONFLICT, "readonly auth is not enabled");
     };
+    let target_id = passkey_id.to_string();
     if !current_auth.enable_2fa {
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &current_auth.username,
+            "passkey_delete",
+            Some(("passkey", &target_id)),
+            false,
+        )
+        .await;
         return settings_json_error(
             StatusCode::CONFLICT,
             "enable two-factor authentication before managing passkeys",
         );
     }
     if authenticated_session_binding(&state, &headers).is_none() {
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &current_auth.username,
+            "passkey_delete",
+            Some(("passkey", &target_id)),
+            false,
+        )
+        .await;
         return settings_json_error(
             StatusCode::UNAUTHORIZED,
             "authenticated session is required",
@@ -102,18 +126,64 @@ pub(crate) async fn delete_passkey(
         request.current_password.as_deref(),
         request.code.as_deref(),
     ) {
+        if response.status() == StatusCode::FORBIDDEN {
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &current_auth.username,
+                "passkey_delete",
+                Some(("passkey", &target_id)),
+                false,
+            )
+            .await;
+        }
         return response;
     }
     match state.passkeys.delete(passkey_id).await {
-        Ok(()) => Json(SettingsActionResponse {
-            ok: true,
-            message: "passkey removed".to_string(),
-        })
-        .into_response(),
+        Ok(()) => {
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &current_auth.username,
+                "passkey_deleted",
+                Some(("passkey", &target_id)),
+                true,
+            )
+            .await;
+            Json(SettingsActionResponse {
+                ok: true,
+                message: "passkey removed".to_string(),
+            })
+            .into_response()
+        }
         Err(PasskeyError::CredentialNotFound) => {
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &current_auth.username,
+                "passkey_delete",
+                Some(("passkey", &target_id)),
+                false,
+            )
+            .await;
             settings_json_error(StatusCode::NOT_FOUND, "passkey not found")
         }
-        Err(error) => passkey_operation_error("remove passkey", error),
+        Err(error) => {
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &current_auth.username,
+                "passkey_delete",
+                Some(("passkey", &target_id)),
+                false,
+            )
+            .await;
+            passkey_operation_error("remove passkey", error)
+        }
     }
 }
 

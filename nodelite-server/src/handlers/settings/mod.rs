@@ -3,6 +3,14 @@
 //! 这里保留共享类型与导出,把读路径、认证变更、更新相关流程拆到独立子模块,
 //! 避免继续膨胀成一个数百行的 monolith。
 
+use std::net::SocketAddr;
+
+use axum::http::{HeaderMap, header};
+
+use crate::AppState;
+use crate::admission::resolve_client_ip;
+use crate::audit::{AuditEventType, NewAuditEvent};
+
 mod agent_delete;
 mod agent_install;
 mod agent_update;
@@ -56,3 +64,35 @@ use types::{
 };
 
 pub(super) const MAX_UPDATE_LOG_CHUNK_BYTES: u64 = 128 * 1024;
+
+pub(super) async fn record_management_action(
+    state: &AppState,
+    peer: SocketAddr,
+    headers: &HeaderMap,
+    username: &str,
+    action: &str,
+    target: Option<(&str, &str)>,
+    success: bool,
+) {
+    let client_ip = resolve_client_ip(&state.shared.config().trusted_proxies, peer, headers);
+    let mut event = NewAuditEvent::now(
+        AuditEventType::ManagementAction,
+        client_ip.to_string(),
+        success,
+    );
+    event.user = Some(username.to_string());
+    event.user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    if let Some(("node", node_id)) = target {
+        event.node_id = Some(node_id.to_string());
+    }
+    event.details = match target {
+        Some((target_type, target_id)) => {
+            serde_json::json!({"action": action, "target_type": target_type, "target_id": target_id})
+        }
+        None => serde_json::json!({"action": action}),
+    };
+    state.audit_log.record_best_effort(event).await;
+}

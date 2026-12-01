@@ -3,7 +3,9 @@
 //! 提供只读面板密码变更、2FA 绑定/解绑、TOTP 二维码生成及敏感操作身份再确认。
 
 use axum::Json;
-use axum::extract::State;
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{AppendHeaders, IntoResponse, Response};
 use tracing::error;
@@ -26,17 +28,19 @@ use super::{
 /// 修改只读面板密码:需要当前密码,同时更新运行时鉴权与 server.toml。
 pub(crate) async fn change_readonly_password(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<ChangePasswordRequest>,
 ) -> Response {
     super::config_edit::with_settings_write(state, move |state| {
-        change_readonly_password_inner(state, headers, request)
+        change_readonly_password_inner(state, peer, headers, request)
     })
     .await
 }
 
 async fn change_readonly_password_inner(
     state: AppState,
+    peer: SocketAddr,
     headers: HeaderMap,
     request: ChangePasswordRequest,
 ) -> Response {
@@ -51,6 +55,16 @@ async fn change_readonly_password_inner(
         current_auth.password.as_bytes(),
         request.current_password.as_bytes(),
     ) {
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &current_auth.username,
+            "readonly_password_change",
+            Some(("account", "readonly_auth")),
+            false,
+        )
+        .await;
         return inline_confirmation_rejected("current password is incorrect");
     }
     if let Some(response) = settings_confirmation_error_for_sensitive_action(
@@ -60,12 +74,35 @@ async fn change_readonly_password_inner(
         Some(&request.current_password),
         None,
     ) {
+        if response.status() == StatusCode::FORBIDDEN {
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &current_auth.username,
+                "readonly_password_change",
+                Some(("account", "readonly_auth")),
+                false,
+            )
+            .await;
+        }
         return response;
     }
     if let Err(message) = validate_password_for_settings(&request.new_password) {
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &current_auth.username,
+            "readonly_password_change",
+            Some(("account", "readonly_auth")),
+            false,
+        )
+        .await;
         return settings_json_error(StatusCode::BAD_REQUEST, message);
     }
 
+    let username = current_auth.username.clone();
     let next_auth = ReadonlyAuthConfig {
         password: request.new_password.clone(),
         ..current_auth
@@ -73,6 +110,16 @@ async fn change_readonly_password_inner(
     let config_path = state.config_path.as_path().to_path_buf();
     if let Err(error) = persist_auth_password_change(&config_path, &next_auth.password).await {
         error!(error = ?error, path = %config_path.display(), "failed to persist readonly password change");
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &username,
+            "readonly_password_change",
+            Some(("account", "readonly_auth")),
+            false,
+        )
+        .await;
         return settings_json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "failed to persist password change",
@@ -84,6 +131,16 @@ async fn change_readonly_password_inner(
         *auth = ReadonlyRouteAuth::from_config(Some(next_auth));
         state.two_factor_sessions.clear_authenticated();
     }
+    super::record_management_action(
+        &state,
+        peer,
+        &headers,
+        &username,
+        "readonly_password_change",
+        Some(("account", "readonly_auth")),
+        true,
+    )
+    .await;
     let secure = secure_cookies(state.shared.config());
     (
         StatusCode::OK,
@@ -278,17 +335,19 @@ pub(crate) async fn start_two_factor_setup(State(state): State<AppState>) -> Res
 /// 已启用时替换 secret 还需要用现有第二因素完成确认。
 pub(crate) async fn enable_two_factor(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<EnableTwoFactorRequest>,
 ) -> Response {
     super::config_edit::with_settings_write(state, move |state| {
-        enable_two_factor_inner(state, headers, request)
+        enable_two_factor_inner(state, peer, headers, request)
     })
     .await
 }
 
 async fn enable_two_factor_inner(
     state: AppState,
+    peer: SocketAddr,
     headers: HeaderMap,
     request: EnableTwoFactorRequest,
 ) -> Response {
@@ -303,6 +362,16 @@ async fn enable_two_factor_inner(
         current_auth.password.as_bytes(),
         request.current_password.as_bytes(),
     ) {
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &current_auth.username,
+            "two_factor_enable",
+            Some(("account", "readonly_auth")),
+            false,
+        )
+        .await;
         return inline_confirmation_rejected("current password is incorrect");
     }
     let rotating = current_auth.enable_2fa;
@@ -316,13 +385,45 @@ async fn enable_two_factor_inner(
             request.current_code.as_deref(),
         )
     {
+        if response.status() == StatusCode::FORBIDDEN {
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &current_auth.username,
+                "two_factor_enable",
+                Some(("account", "readonly_auth")),
+                false,
+            )
+            .await;
+        }
         return response;
     }
     let secret = request.secret.replace(' ', "").to_ascii_uppercase();
     let Some(secret_bytes) = decode_totp_secret(&secret) else {
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &current_auth.username,
+            "two_factor_enable",
+            Some(("account", "readonly_auth")),
+            false,
+        )
+        .await;
         return settings_json_error(StatusCode::BAD_REQUEST, "invalid TOTP secret");
     };
     if secret_bytes.len() < 10 {
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &current_auth.username,
+            "two_factor_enable",
+            Some(("account", "readonly_auth")),
+            false,
+        )
+        .await;
         return settings_json_error(StatusCode::BAD_REQUEST, "invalid TOTP secret");
     }
     // Replay state is tracked per time step, not per secret, so during a rotation the
@@ -330,15 +431,45 @@ async fn enable_two_factor_inner(
     let new_secret_steps = matching_totp_steps(Some(&secret_bytes), &request.code);
     if rotating {
         if new_secret_steps.is_empty() {
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &current_auth.username,
+                "two_factor_enable",
+                Some(("account", "readonly_auth")),
+                false,
+            )
+            .await;
             return settings_json_error(StatusCode::FORBIDDEN, "invalid verification code");
         }
     } else {
         match verify_and_consume_totp_steps(&state, &secret_bytes, &request.code) {
             Ok(()) => {}
             Err(TotpVerificationError::Invalid) => {
+                super::record_management_action(
+                    &state,
+                    peer,
+                    &headers,
+                    &current_auth.username,
+                    "two_factor_enable",
+                    Some(("account", "readonly_auth")),
+                    false,
+                )
+                .await;
                 return settings_json_error(StatusCode::FORBIDDEN, "invalid verification code");
             }
             Err(TotpVerificationError::AlreadyUsed) => {
+                super::record_management_action(
+                    &state,
+                    peer,
+                    &headers,
+                    &current_auth.username,
+                    "two_factor_enable",
+                    Some(("account", "readonly_auth")),
+                    false,
+                )
+                .await;
                 return settings_json_error(
                     StatusCode::FORBIDDEN,
                     "verification code already used",
@@ -347,6 +478,7 @@ async fn enable_two_factor_inner(
         }
     }
 
+    let username = current_auth.username.clone();
     let next_auth = ReadonlyAuthConfig {
         enable_2fa: true,
         totp_secret: Some(secret),
@@ -354,6 +486,16 @@ async fn enable_two_factor_inner(
     };
     if let Err(error) = persist_auth_2fa_change(state.config_path.as_path(), &next_auth).await {
         error!(error = ?error, path = %state.config_path.display(), "failed to persist 2FA enable");
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &username,
+            "two_factor_enable",
+            Some(("account", "readonly_auth")),
+            false,
+        )
+        .await;
         return settings_json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "failed to persist 2FA settings",
@@ -372,6 +514,20 @@ async fn enable_two_factor_inner(
         *auth = ReadonlyRouteAuth::from_config(Some(next_auth));
         state.two_factor_sessions.clear_authenticated();
     }
+    super::record_management_action(
+        &state,
+        peer,
+        &headers,
+        &username,
+        if rotating {
+            "two_factor_secret_rotated"
+        } else {
+            "two_factor_enabled"
+        },
+        Some(("account", "readonly_auth")),
+        true,
+    )
+    .await;
     let auth_token = match state.two_factor_sessions.create_authenticated() {
         Ok(token) => token,
         Err(error) => {
@@ -406,17 +562,19 @@ async fn enable_two_factor_inner(
 /// 关闭 2FA:要求当前密码 + 最近的 TOTP/Passkey 确认,避免无人值守浏览器直接降级。
 pub(crate) async fn disable_two_factor(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<DisableTwoFactorRequest>,
 ) -> Response {
     super::config_edit::with_settings_write(state, move |state| {
-        disable_two_factor_inner(state, headers, request)
+        disable_two_factor_inner(state, peer, headers, request)
     })
     .await
 }
 
 async fn disable_two_factor_inner(
     state: AppState,
+    peer: SocketAddr,
     headers: HeaderMap,
     request: DisableTwoFactorRequest,
 ) -> Response {
@@ -428,12 +586,32 @@ async fn disable_two_factor_inner(
         return settings_json_error(StatusCode::CONFLICT, "readonly auth is not enabled");
     };
     if !current_auth.enable_2fa {
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &current_auth.username,
+            "two_factor_disable",
+            Some(("account", "readonly_auth")),
+            false,
+        )
+        .await;
         return settings_json_error(StatusCode::CONFLICT, "2FA is not enabled");
     }
     if !constant_time_compare_bytes(
         current_auth.password.as_bytes(),
         request.current_password.as_bytes(),
     ) {
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &current_auth.username,
+            "two_factor_disable",
+            Some(("account", "readonly_auth")),
+            false,
+        )
+        .await;
         return inline_confirmation_rejected("current password is incorrect");
     }
     if let Some(response) = settings_confirmation_error_for_sensitive_action(
@@ -443,9 +621,22 @@ async fn disable_two_factor_inner(
         None,
         request.code.as_deref(),
     ) {
+        if response.status() == StatusCode::FORBIDDEN {
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &current_auth.username,
+                "two_factor_disable",
+                Some(("account", "readonly_auth")),
+                false,
+            )
+            .await;
+        }
         return response;
     }
 
+    let username = current_auth.username.clone();
     let next_auth = ReadonlyAuthConfig {
         enable_2fa: false,
         totp_secret: None,
@@ -453,6 +644,16 @@ async fn disable_two_factor_inner(
     };
     if let Err(error) = persist_auth_2fa_change(state.config_path.as_path(), &next_auth).await {
         error!(error = ?error, path = %state.config_path.display(), "failed to persist 2FA disable");
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &username,
+            "two_factor_disable",
+            Some(("account", "readonly_auth")),
+            false,
+        )
+        .await;
         return settings_json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "failed to persist 2FA settings",
@@ -464,6 +665,16 @@ async fn disable_two_factor_inner(
         *auth = ReadonlyRouteAuth::from_config(Some(next_auth));
         state.two_factor_sessions.clear_authenticated();
     }
+    super::record_management_action(
+        &state,
+        peer,
+        &headers,
+        &username,
+        "two_factor_disabled",
+        Some(("account", "readonly_auth")),
+        true,
+    )
+    .await;
     let secure = secure_cookies(state.shared.config());
     (
         StatusCode::OK,
@@ -489,3 +700,7 @@ fn inline_confirmation_rejected(message: &'static str) -> Response {
     response.extensions_mut().insert(InlineConfirmationRejected);
     response
 }
+
+#[cfg(test)]
+#[path = "security/audit_tests.rs"]
+mod audit_tests;

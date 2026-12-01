@@ -643,7 +643,7 @@ async fn settings_node_location_override_persists_and_updates_runtime_view() -> 
 
 #[tokio::test]
 async fn settings_agent_delete_revokes_enrollment_and_removes_runtime_node() -> Result<()> {
-    let harness = SettingsHarness::new(readonly_auth(false, None)).await?;
+    let harness = SettingsHarness::new_with_audit(readonly_auth(false, None), true).await?;
     let issued = issue_node(
         harness.state.registry.path(),
         IssueNodeRequest {
@@ -766,6 +766,30 @@ async fn settings_agent_delete_revokes_enrollment_and_removes_runtime_node() -> 
         ))
         .await?;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+
+    let audit_events = harness
+        .state
+        .audit_log
+        .query(crate::audit::AuditQuery {
+            start: None,
+            end: None,
+            event_type: Some(crate::audit::AuditEventType::ManagementAction),
+            success: None,
+            limit: 10,
+        })
+        .await
+        .expect("management events should persist");
+    assert!(audit_events.iter().any(|event| {
+        event.success
+            && event.user.as_deref() == Some("viewer")
+            && event.node_id.as_deref() == Some("edge-sin-01")
+            && event.details["action"] == "agent_deleted"
+    }));
+    assert!(audit_events.iter().any(|event| {
+        !event.success
+            && event.node_id.as_deref() == Some("edge-sin-01")
+            && event.details["action"] == "agent_delete"
+    }));
 
     harness.cleanup().await;
     Ok(())

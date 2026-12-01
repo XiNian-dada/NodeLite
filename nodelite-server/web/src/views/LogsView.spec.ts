@@ -38,6 +38,8 @@ const FAKE_DICT = {
     'audit.events.node_connected': 'Node connected',
     'audit.events.token_invalid': 'Invalid token',
     'audit.events.rate_limit_exceeded': 'Rate limited',
+    'audit.events.management_action': 'Management action',
+    'audit.actions.agent_deleted': 'Agent removed',
     'audit.status.success': 'Success',
     'audit.status.failure': 'Failure',
     'common.language': 'Language',
@@ -67,6 +69,8 @@ const FAKE_DICT = {
     'audit.events.node_connected': '节点已连接',
     'audit.events.token_invalid': 'Token 无效',
     'audit.events.rate_limit_exceeded': '触发限流',
+    'audit.events.management_action': '管理操作',
+    'audit.actions.agent_deleted': '已注销 Agent',
     'audit.status.success': '成功',
     'audit.status.failure': '失败',
     'common.language': '语言',
@@ -155,6 +159,30 @@ describe('LogsView', () => {
     expect(wrapper.text()).toContain('IP 地址');
     expect(wrapper.text()).toContain('登录成功');
     expect(wrapper.text()).toContain('成功');
+  });
+
+  it('renders translated management action and target', async () => {
+    mockAuditLog.mockResolvedValue([
+      {
+        id: 2,
+        timestamp: '2026-07-06T15:13:05Z',
+        event_type: 'management_action',
+        user: 'xinian',
+        node_id: 'edge-sin-01',
+        ip_address: '211.83.127.156',
+        user_agent: null,
+        success: true,
+        details: {
+          action: 'agent_deleted',
+          target_type: 'node',
+          target_id: 'edge-sin-01',
+        },
+      },
+    ]);
+
+    const wrapper = await mountView();
+
+    expect(wrapper.text()).toContain('已注销 Agent · edge-sin-01');
   });
 
   it('renders translated load errors', async () => {

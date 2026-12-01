@@ -1,7 +1,9 @@
 //! 网页端 Agent 注销：安全移除注册表条目并立即从运行态视图撤下节点。
 
+use std::net::SocketAddr;
+
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use tracing::{error, info};
@@ -17,6 +19,7 @@ use super::{DeleteAgentRequest, SettingsActionResponse, settings_json_error};
 pub(crate) async fn delete_agent(
     State(state): State<AppState>,
     Path(node_id): Path<String>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<DeleteAgentRequest>,
 ) -> Response {
@@ -34,31 +37,91 @@ pub(crate) async fn delete_agent(
         request.current_password.as_deref(),
         request.code.as_deref(),
     ) {
+        if response.status() == StatusCode::FORBIDDEN {
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &current_auth.username,
+                "agent_delete",
+                Some(("node", &node_id)),
+                false,
+            )
+            .await;
+        }
         return response;
     }
 
     // Keep revocation and ledger cleanup alive if the requesting browser disconnects.
-    tokio::spawn(remove_agent(state, node_id))
-        .await
-        .unwrap_or_else(|error| {
-            error!(error = ?error, "agent removal task failed");
-            settings_json_error(StatusCode::INTERNAL_SERVER_ERROR, "agent removal failed")
-        })
+    tokio::spawn(remove_agent(
+        state,
+        node_id,
+        peer,
+        headers,
+        current_auth.username,
+    ))
+    .await
+    .unwrap_or_else(|error| {
+        error!(error = ?error, "agent removal task failed");
+        settings_json_error(StatusCode::INTERNAL_SERVER_ERROR, "agent removal failed")
+    })
 }
 
-async fn remove_agent(state: AppState, node_id: String) -> Response {
-    let _traffic_guard = state.history.traffic_lifecycle_lock.lock().await;
+async fn remove_agent(
+    state: AppState,
+    node_id: String,
+    peer: SocketAddr,
+    headers: HeaderMap,
+    username: String,
+) -> Response {
+    let traffic_guard = state.history.traffic_lifecycle_lock.lock().await;
     let logs_guard = state.agent_logs.lifecycle_lock.lock().await;
     let removed = match state.registry.remove_node(&node_id).await {
         Ok(node) => node,
         Err(RegistryError::NodeNotFound(_)) => {
+            drop(logs_guard);
+            drop(traffic_guard);
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &username,
+                "agent_delete",
+                Some(("node", &node_id)),
+                false,
+            )
+            .await;
             return settings_json_error(StatusCode::NOT_FOUND, "node not found");
         }
         Err(RegistryError::Validation { .. }) => {
+            drop(logs_guard);
+            drop(traffic_guard);
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &username,
+                "agent_delete",
+                Some(("node", &node_id)),
+                false,
+            )
+            .await;
             return settings_json_error(StatusCode::BAD_REQUEST, "invalid node id");
         }
         Err(error) => {
             error!(error = ?error, node_id = %node_id, "failed to remove agent from registry");
+            drop(logs_guard);
+            drop(traffic_guard);
+            super::record_management_action(
+                &state,
+                peer,
+                &headers,
+                &username,
+                "agent_delete",
+                Some(("node", &node_id)),
+                false,
+            )
+            .await;
             return settings_json_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "failed to remove agent",
@@ -85,12 +148,34 @@ async fn remove_agent(state: AppState, node_id: String) -> Response {
     info!(node_id = %removed.node_id, "agent removed from settings page");
     if let Err(error) = traffic_result {
         error!(error = ?error, node_id = %removed.node_id, "agent revoked but traffic ledger cleanup failed");
+        drop(traffic_guard);
+        super::record_management_action(
+            &state,
+            peer,
+            &headers,
+            &username,
+            "agent_deleted",
+            Some(("node", &removed.node_id)),
+            true,
+        )
+        .await;
         return settings_json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "agent revoked; traffic ledger cleanup failed",
         );
     }
 
+    drop(traffic_guard);
+    super::record_management_action(
+        &state,
+        peer,
+        &headers,
+        &username,
+        "agent_deleted",
+        Some(("node", &removed.node_id)),
+        true,
+    )
+    .await;
     (
         StatusCode::OK,
         Json(SettingsActionResponse {

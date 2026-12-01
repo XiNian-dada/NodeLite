@@ -17,12 +17,23 @@ const formattedAuditLogs = computed(() => {
   return auditLogs.value.map((entry) => ({
     ...entry,
     formattedTime: fmtDateTime(entry.timestamp, currentLocale.value),
-    eventLabel: formatEventType(entry.event_type),
+    eventLabel: formatEventType(entry.event_type, entry.details),
     statusClass: entry.success ? 'status-success' : 'status-failure',
   }));
 });
 
-function formatEventType(type: string): string {
+function formatEventType(type: string, details: Record<string, unknown>): string {
+  if (type === 'management_action') {
+    const action = details.action;
+    if (typeof action === 'string') {
+      const actionKey = `audit.actions.${action}`;
+      const actionLabel = t(actionKey);
+      if (actionLabel !== actionKey) {
+        const target = details.target_id;
+        return typeof target === 'string' ? `${actionLabel} · ${target}` : actionLabel;
+      }
+    }
+  }
   const key = `audit.events.${type}`;
   const label = t(key);
   return label === key ? type : label;

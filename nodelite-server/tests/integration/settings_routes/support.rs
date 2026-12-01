@@ -14,6 +14,13 @@ pub(super) struct SettingsHarness {
 
 impl SettingsHarness {
     pub(super) async fn new(auth: ReadonlyAuthConfig) -> Result<Self> {
+        Self::new_with_audit(auth, false).await
+    }
+
+    pub(super) async fn new_with_audit(
+        auth: ReadonlyAuthConfig,
+        audit_enabled: bool,
+    ) -> Result<Self> {
         let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let sequence = SETTINGS_TEST_ID.fetch_add(1, Ordering::Relaxed);
         let temp_dir = std::env::temp_dir().join(format!(
@@ -25,12 +32,14 @@ impl SettingsHarness {
         let history_path = temp_dir.join("history.sqlite3");
         let snapshot_path = temp_dir.join("snapshot.json");
         let config_path = temp_dir.join("server.toml");
+        let audit_path = temp_dir.join("audit.sqlite3");
         write_server_config(
             &config_path,
             &registry_path,
             &history_path,
             &snapshot_path,
             &auth,
+            audit_enabled.then_some(audit_path.as_path()),
         )
         .await?;
 
@@ -42,6 +51,8 @@ impl SettingsHarness {
             snapshot_path,
         );
         config.readonly_auth = Some(auth);
+        config.audit.enabled = audit_enabled;
+        config.audit.db_path = audit_path;
         let state =
             crate::AppState::test_fixture(config.into(), Arc::new(config_path.clone())).await?;
         let app = settings_app(state.clone());
@@ -55,6 +66,7 @@ impl SettingsHarness {
 
     pub(super) async fn cleanup(self) {
         self.state.history.shutdown().await;
+        self.state.audit_log.shutdown().await;
         let _ = tokio::fs::remove_dir_all(&self.temp_dir).await;
     }
 }
@@ -128,6 +140,7 @@ pub(super) async fn write_server_config(
     history_path: &Path,
     snapshot_path: &Path,
     auth: &ReadonlyAuthConfig,
+    audit_path: Option<&Path>,
 ) -> Result<()> {
     let mut content = format!(
         r#"[server]
@@ -151,6 +164,12 @@ enable_2fa = {}
     );
     if let Some(secret) = auth.totp_secret.as_deref() {
         content.push_str(&format!("totp_secret = \"{secret}\"\n"));
+    }
+    if let Some(audit_path) = audit_path {
+        content.push_str(&format!(
+            "\n[audit]\nenabled = true\ndb_path = {:?}\n",
+            audit_path.display().to_string(),
+        ));
     }
     tokio::fs::write(config_path, content).await?;
     Ok(())
@@ -199,9 +218,15 @@ pub(super) fn json_request(
     if let Some(cookie) = cookie {
         builder = builder.header(header::COOKIE, cookie);
     }
-    builder
+    let mut request = builder
         .body(Body::from(body.to_string()))
-        .expect("request should build")
+        .expect("request should build");
+    request
+        .extensions_mut()
+        .insert(axum::extract::ConnectInfo(SocketAddr::V4(
+            SocketAddrV4::new(Ipv4Addr::LOCALHOST, 43210),
+        )));
+    request
 }
 
 pub(super) fn json_delete_request(
@@ -218,9 +243,15 @@ pub(super) fn json_delete_request(
     if let Some(cookie) = cookie {
         builder = builder.header(header::COOKIE, cookie);
     }
-    builder
+    let mut request = builder
         .body(Body::from(body.to_string()))
-        .expect("request should build")
+        .expect("request should build");
+    request
+        .extensions_mut()
+        .insert(axum::extract::ConnectInfo(SocketAddr::V4(
+            SocketAddrV4::new(Ipv4Addr::LOCALHOST, 43210),
+        )));
+    request
 }
 
 pub(super) fn empty_post(uri: &str, authorization: &str, cookie: Option<&str>) -> Request<Body> {

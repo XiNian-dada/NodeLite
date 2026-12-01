@@ -318,6 +318,7 @@ impl AuditLog {
         }
 
         match event_type {
+            AuditEventType::ManagementAction => true,
             AuditEventType::AgentUpdateRequested => true,
             AuditEventType::LoginSuccess
             | AuditEventType::TotpVerifySuccess
