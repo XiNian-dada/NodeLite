@@ -156,6 +156,52 @@ async fn history_writer_flushes_at_configured_interval() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn history_writer_prunes_expired_rows_without_new_writes() {
+    let db_path = temp_history_db_path("writer-idle-prune");
+    let connection = initialize_database(&db_path, 5).expect("database should initialize");
+    let now = UtcTimestamp::now();
+    let expired = now - SignedDuration::from_hours(24 * 30);
+    connection
+        .execute(
+            "INSERT INTO history_points (node_id, recorded_at, memory_used_percent)
+             VALUES ('expired-node', ?1, 50.0)",
+            [expired.timestamp()],
+        )
+        .expect("expired history row should be seeded");
+    connection
+        .execute(
+            "INSERT INTO history_points (node_id, recorded_at, memory_used_percent)
+             VALUES ('recent-node', ?1, 50.0)",
+            [now.timestamp()],
+        )
+        .expect("recent history row should be seeded");
+    drop(connection);
+
+    let store = HistoryStore::new_with_writer_schedule(
+        db_path.clone(),
+        5,
+        DEFAULT_HISTORY_QUERY_CONCURRENCY,
+        DEFAULT_HISTORY_READ_CACHE_KIB,
+        128,
+        std::time::Duration::from_millis(10),
+    );
+    store.initialize().await;
+    assert!(store.is_available());
+    assert_eq!(persisted_history_point_count(&db_path), 2);
+
+    tokio::time::advance(std::time::Duration::from_millis(10)).await;
+    wait_for_persisted_history_point_count(&db_path, 1).await;
+    assert_eq!(store.dropped_writes(), 0);
+    assert_eq!(persisted_history_point_count(&db_path), 1);
+
+    store.shutdown().await;
+    let _ = std::fs::remove_file(&db_path);
+    if let Some(parent) = db_path.parent() {
+        let _ = std::fs::remove_dir(parent);
+    }
+}
+
 #[tokio::test]
 async fn record_status_does_not_throttle_after_queue_full_drop() {
     let db_path = temp_history_db_path("queue-full-throttle");

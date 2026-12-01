@@ -74,6 +74,8 @@ pub(super) async fn run_history_writer(
             _ = flush_timer.tick() => {
                 if !batch.is_empty() {
                     flush_history_batch(&mut batch, &context).await;
+                } else {
+                    prune_history_if_due(&context).await;
                 }
             }
         }
@@ -89,6 +91,29 @@ pub(super) async fn run_history_writer(
         flush_history_batch(&mut batch, &context).await;
     }
     debug!("history writer task exited");
+}
+
+async fn prune_history_if_due(context: &WriterContext) {
+    let Some(cutoff) = should_prune_now(&context.last_pruned_at) else {
+        return;
+    };
+    let connection_arc = Arc::clone(&context.write_connection);
+    let result = tokio::task::spawn_blocking(move || {
+        let guard = connection_arc.blocking_lock();
+        let Some(connection) = guard.as_ref() else {
+            anyhow::bail!("history connection not initialized");
+        };
+        prune_history_before(connection, cutoff)
+    })
+    .await;
+
+    match result {
+        Ok(Ok(deleted)) => debug!(deleted, "pruned expired history rows while writer idle"),
+        Ok(Err(error)) => {
+            warn!(error = ?error, "failed to prune expired history points while writer idle")
+        }
+        Err(error) => warn!(error = ?error, "history prune task join failed while writer idle"),
+    }
 }
 
 /// 把 batch 里的所有样本放进一个 SQLite 事务提交，必要时随后分批清理过期记录。
