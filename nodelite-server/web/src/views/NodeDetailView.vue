@@ -336,6 +336,7 @@ const modalConfig = computed(() => {
             v-else-if="activeTab === 'logs'"
             :entries="logsStore.entries"
             :error="logsStore.error"
+            :loading="logsStore.loading"
           />
 
           <NodeSettingsPanel v-else-if="activeTab === 'settings'" :node-id="nodeId" />

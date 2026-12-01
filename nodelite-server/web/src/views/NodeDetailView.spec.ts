@@ -144,6 +144,7 @@ const FAKE_DICT = {
     'node.hardware.health.summary': 'Signal Summary',
     'node.hardware.health.status': 'Node Status',
     'node.logs.empty': 'No logs.',
+    'node.logs.loading': 'Loading agent logs…',
     'node.logs.load_failed': 'Failed: {error}',
     'node.logs.level_info': 'Info',
     'node.logs.level_warn': 'Warn',
@@ -378,6 +379,27 @@ describe('NodeDetailView', () => {
     await flushPromises();
     expect(wrapper.find('[data-test="node-tab-pane"]').attributes('data-pane')).toBe('overview');
     expect(wrapper.find('[data-test="node-combined-overview"]').exists()).toBe(true);
+  });
+
+  it('shows loading until the first delayed log response completes', async () => {
+    let resolveLogs: (entries: Awaited<ReturnType<typeof apiClient.nodeLogs>>) => void = () => {};
+    mockLogs.mockReturnValueOnce(
+      new Promise<Awaited<ReturnType<typeof apiClient.nodeLogs>>>((resolve) => {
+        resolveLogs = resolve;
+      }),
+    );
+    const { wrapper, router } = await mountDetail('srv-1');
+
+    await router.replace({ hash: '#logs' });
+    await flushPromises();
+    expect(mockLogs).toHaveBeenCalledWith('srv-1', 200);
+    expect(wrapper.find('[data-test="log-loading"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="log-empty"]').exists()).toBe(false);
+
+    resolveLogs([]);
+    await flushPromises();
+    expect(wrapper.find('[data-test="log-loading"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="log-empty"]').exists()).toBe(true);
   });
 
   it('shows the log panel and loads logs on the logs tab', async () => {

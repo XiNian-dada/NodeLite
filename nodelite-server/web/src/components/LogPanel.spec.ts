@@ -8,6 +8,7 @@ import LogPanel from './LogPanel.vue';
 const FAKE_DICT = {
   en: {
     'node.logs.empty': 'No logs yet.',
+    'node.logs.loading': 'Loading agent logs…',
     'node.logs.load_failed': 'Failed: {error}',
     'node.logs.level_info': 'Info',
     'node.logs.level_warn': 'Warn',
@@ -18,8 +19,15 @@ const FAKE_DICT = {
 
 const Stub = defineComponent({ render: () => h('div') });
 
-function mountPanel(props: { entries: ReturnType<typeof makeLogEntry>[]; error: Error | null }) {
-  return mount(LogPanel, { props, global: { plugins: [getI18n()] } });
+function mountPanel(props: {
+  entries: ReturnType<typeof makeLogEntry>[];
+  error: Error | null;
+  loading?: boolean;
+}) {
+  return mount(LogPanel, {
+    props: { loading: false, ...props },
+    global: { plugins: [getI18n()] },
+  });
 }
 
 describe('LogPanel', () => {
@@ -40,6 +48,12 @@ describe('LogPanel', () => {
   afterEach(() => {
     __resetI18nForTest();
     vi.unstubAllGlobals();
+  });
+
+  it('shows a loading state before the first response', () => {
+    const wrapper = mountPanel({ entries: [], error: null, loading: true });
+    expect(wrapper.find('[data-test="log-loading"]').text()).toContain('Loading agent logs');
+    expect(wrapper.find('[data-test="log-empty"]').exists()).toBe(false);
   });
 
   it('shows the empty state with no entries', () => {

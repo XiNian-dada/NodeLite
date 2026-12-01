@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { AgentLogEntry, LogLevel } from '@/api';
 
-const props = defineProps<{ entries: AgentLogEntry[]; error: Error | null }>();
+const props = defineProps<{ entries: AgentLogEntry[]; error: Error | null; loading: boolean }>();
 
 const { t, locale } = useI18n();
 
@@ -33,7 +33,10 @@ const rows = computed(() =>
 
 <template>
   <div class="log-stream" data-test="log-panel">
-    <p v-if="error" class="placeholder" data-test="log-error">
+    <p v-if="loading && rows.length === 0" class="placeholder" data-test="log-loading">
+      {{ t('node.logs.loading') }}
+    </p>
+    <p v-else-if="error" class="placeholder" data-test="log-error">
       {{ t('node.logs.load_failed', { error: error.message }) }}
     </p>
     <p v-else-if="rows.length === 0" class="placeholder" data-test="log-empty">
