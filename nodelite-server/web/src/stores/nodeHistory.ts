@@ -36,6 +36,10 @@ export const useNodeHistoryStore = defineStore('nodeHistory', () => {
     return entries[nodeId]?.points ?? [];
   }
 
+  function removeNode(nodeId: string): void {
+    delete entries[nodeId];
+  }
+
   function ensure(nodeId: string): NodeHistoryEntry {
     const existing = entries[nodeId];
     if (existing) return existing;
@@ -93,5 +97,5 @@ export const useNodeHistoryStore = defineStore('nodeHistory', () => {
     await fetchNow(nodeId);
   }
 
-  return { entries, points, loadIfStale, forceReload };
+  return { entries, points, removeNode, loadIfStale, forceReload };
 });

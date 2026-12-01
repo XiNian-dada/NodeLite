@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { ref, shallowRef, triggerRef } from 'vue';
 import { apiClient, type NodeListItem } from '@/api';
 import { ApiAbortError } from '@/api/client';
+import { useNodeHistoryStore } from './nodeHistory';
 
 /**
  * Node list state. A Map and index table keep WebSocket upserts O(1), while a
@@ -50,6 +51,13 @@ export const useNodesStore = defineStore('nodes', () => {
     const next = new Map<string, NodeListItem>();
     for (const item of items) next.set(item.identity.node_id, item);
     const nextItems = Array.from(next.values());
+    const removedIds = nodes.value
+      .map((node) => node.identity.node_id)
+      .filter((nodeId) => !next.has(nodeId));
+    if (removedIds.length > 0) {
+      const history = useNodeHistoryStore();
+      for (const nodeId of removedIds) history.removeNode(nodeId);
+    }
     nodeIndexById.clear();
     nextItems.forEach((item, index) => {
       nodeIndexById.set(item.identity.node_id, index);
@@ -84,6 +92,7 @@ export const useNodesStore = defineStore('nodes', () => {
       return false;
     }
     revision++;
+    useNodeHistoryStore().removeNode(nodeId);
     const index = nodeIndexById.get(nodeId);
     if (index !== undefined) {
       nodes.value.splice(index, 1);
