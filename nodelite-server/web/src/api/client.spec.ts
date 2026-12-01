@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUTH_TIMESTAMP_KEY } from '@/auth/expiry';
 import { finishStepUp, stepUpOpen } from '@/auth/stepUp';
-import { ApiAbortError, ApiError, LOGOUT_PATH, VERIFY_2FA_PATH, api } from './client';
+import {
+  API_REQUEST_TIMEOUT_MS,
+  ApiAbortError,
+  ApiError,
+  ApiTimeoutError,
+  LOGOUT_PATH,
+  VERIFY_2FA_PATH,
+  api,
+} from './client';
 
 function makeResponse(init: {
   status?: number;
@@ -101,6 +109,66 @@ describe('api client', () => {
     await expect(api<{ hello: string }>('/api/bootstrap')).resolves.toEqual({
       hello: 'world',
     });
+  });
+
+  it('aborts a stalled request at the total request deadline without replaying writes', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockReturnValueOnce(new Promise<Response>(() => {}));
+    const operation = api('/api/settings/alerts', { method: 'POST', body: '{}' });
+    const rejection = expect(operation).rejects.toBeInstanceOf(ApiTimeoutError);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    const signal = fetchMock.mock.calls[0]?.[1]?.signal as AbortSignal;
+
+    await vi.advanceTimersByTimeAsync(API_REQUEST_TIMEOUT_MS);
+    await rejection;
+    expect(signal.aborted).toBe(true);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('aborts stalled response-body parsing at the same deadline', async () => {
+    vi.useFakeTimers();
+    const response = makeResponse({ contentType: 'application/json', body: {} });
+    response.json = () => new Promise<unknown>(() => {});
+    fetchMock.mockResolvedValueOnce(response);
+    const operation = api('/api/overview');
+    const rejection = expect(operation).rejects.toBeInstanceOf(ApiTimeoutError);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    const signal = fetchMock.mock.calls[0]?.[1]?.signal as AbortSignal;
+
+    await vi.advanceTimersByTimeAsync(API_REQUEST_TIMEOUT_MS);
+    await rejection;
+    expect(signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('aborts a stalled error-body read at the same deadline', async () => {
+    vi.useFakeTimers();
+    const response = makeResponse({ status: 503, ok: false });
+    response.text = () => new Promise<string>(() => {});
+    fetchMock.mockResolvedValueOnce(response);
+    const operation = api('/api/overview');
+    const rejection = expect(operation).rejects.toBeInstanceOf(ApiTimeoutError);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    const signal = fetchMock.mock.calls[0]?.[1]?.signal as AbortSignal;
+
+    await vi.advanceTimersByTimeAsync(API_REQUEST_TIMEOUT_MS);
+    await rejection;
+    expect(signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('honors caller cancellation while fetch is pending', async () => {
+    fetchMock.mockReturnValueOnce(new Promise<Response>(() => {}));
+    const controller = new AbortController();
+    const operation = api('/api/overview', { signal: controller.signal });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    const signal = fetchMock.mock.calls[0]?.[1]?.signal as AbortSignal;
+
+    controller.abort();
+
+    await expect(operation).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signal.aborted).toBe(true);
   });
 
   it('throws ApiError for non-401 error responses', async () => {
