@@ -109,7 +109,7 @@ fn parses_network_totals_and_rates() {
         rx_packets: 10,
         tx_packets: 4,
         rx_dropped_packets: 0,
-        tx_dropped_packets: 0,
+        tx_dropped_packets: Some(0),
     };
     let metrics = compute_network_metrics(previous, Instant::now(), totals);
     assert!(

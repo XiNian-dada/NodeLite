@@ -10,8 +10,19 @@ use super::identity::{extract_plist_value, parse_os_name_from_plist};
 use super::metrics::{
     NetworkInterfaceCache, NetworkInterfaceSignature, ObservedNetworkSample,
     compute_available_memory_bytes, compute_network_metrics_if_same_interfaces,
-    parse_network_totals_and_indices_from_iflist2,
+    parse_network_totals_and_indices_from_iflist2, sum_tx_drop_counters,
 };
+
+#[test]
+fn sums_nonzero_ifmib_transmit_drop_counters() {
+    assert_eq!(
+        sum_tx_drop_counters([Ok(3), Ok(7)]).expect("valid IFMIB counters should sum"),
+        10
+    );
+    assert!(
+        sum_tx_drop_counters([Ok(3), Err(anyhow::anyhow!("synthetic IFMIB failure"))]).is_err()
+    );
+}
 
 #[test]
 fn extracts_plist_string_value() {
@@ -82,7 +93,7 @@ fn computes_network_rates_from_deltas() {
         rx_packets: 10,
         tx_packets: 4,
         rx_dropped_packets: 0,
-        tx_dropped_packets: 0,
+        tx_dropped_packets: Some(0),
     };
     let current = NetworkTotals {
         rx_bytes: 220,
@@ -90,7 +101,7 @@ fn computes_network_rates_from_deltas() {
         rx_packets: 22,
         tx_packets: 10,
         rx_dropped_packets: 0,
-        tx_dropped_packets: 0,
+        tx_dropped_packets: Some(0),
     };
     let metrics = compute_network_metrics(previous, Instant::now(), current);
     assert!(metrics.rx_bytes_per_sec.expect("rx rate should be present") > 50.0);
@@ -107,7 +118,7 @@ fn skips_network_metrics_when_interface_signature_changes() {
             rx_packets: 10,
             tx_packets: 4,
             rx_dropped_packets: 0,
-            tx_dropped_packets: 0,
+            tx_dropped_packets: Some(0),
         },
         signature: NetworkInterfaceSignature::from_indices(&[4]),
     };
@@ -117,7 +128,7 @@ fn skips_network_metrics_when_interface_signature_changes() {
         rx_packets: 10_000,
         tx_packets: 4_000,
         rx_dropped_packets: 10,
-        tx_dropped_packets: 0,
+        tx_dropped_packets: Some(0),
     };
 
     let metrics = compute_network_metrics_if_same_interfaces(
@@ -213,7 +224,7 @@ fn failed_network_read_holds_last_totals_instead_of_reporting_zero() {
             rx_packets: 20,
             tx_packets: 10,
             rx_dropped_packets: 2,
-            tx_dropped_packets: 1,
+            tx_dropped_packets: Some(1),
         },
         signature: NetworkInterfaceSignature::from_indices(&[4]),
     };
@@ -221,7 +232,7 @@ fn failed_network_read_holds_last_totals_instead_of_reporting_zero() {
     assert_eq!(held.rx_bytes, 2_000_000);
     assert_eq!(held.tx_bytes, 1_000_000);
     assert_eq!(held.rx_packets, 20);
-    assert_eq!(held.tx_dropped_packets, 1);
+    assert_eq!(held.tx_dropped_packets, Some(1));
 }
 
 unsafe extern "C" {

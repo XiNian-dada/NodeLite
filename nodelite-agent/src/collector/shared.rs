@@ -22,7 +22,7 @@ pub(super) struct NetworkSample {
     pub(super) rx_packets: u64,
     pub(super) tx_packets: u64,
     pub(super) rx_dropped_packets: u64,
-    pub(super) tx_dropped_packets: u64,
+    pub(super) tx_dropped_packets: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -32,7 +32,7 @@ pub(super) struct NetworkTotals {
     pub(super) rx_packets: u64,
     pub(super) tx_packets: u64,
     pub(super) rx_dropped_packets: u64,
-    pub(super) tx_dropped_packets: u64,
+    pub(super) tx_dropped_packets: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -129,8 +129,8 @@ fn compute_packet_loss_percent(previous: NetworkSample, current: NetworkTotals) 
         .rx_dropped_packets
         .checked_sub(previous.rx_dropped_packets)?;
     let tx_dropped = current
-        .tx_dropped_packets
-        .checked_sub(previous.tx_dropped_packets)?;
+        .tx_dropped_packets?
+        .checked_sub(previous.tx_dropped_packets?)?;
     let delivered_packets = rx_packets.saturating_add(tx_packets);
     let dropped_packets = rx_dropped.saturating_add(tx_dropped);
     let attempted_packets = delivered_packets.saturating_add(dropped_packets);
@@ -245,7 +245,7 @@ mod tests {
             rx_packets: 10,
             tx_packets: 4,
             rx_dropped_packets: 0,
-            tx_dropped_packets: 0,
+            tx_dropped_packets: Some(0),
         };
         let current = NetworkTotals {
             rx_bytes: 220,
@@ -253,7 +253,7 @@ mod tests {
             rx_packets: 22,
             tx_packets: 10,
             rx_dropped_packets: 0,
-            tx_dropped_packets: 0,
+            tx_dropped_packets: Some(0),
         };
 
         let metrics = compute_network_metrics(previous, Instant::now(), current);
@@ -280,7 +280,7 @@ mod tests {
             rx_packets: 100,
             tx_packets: 50,
             rx_dropped_packets: 2,
-            tx_dropped_packets: 3,
+            tx_dropped_packets: Some(3),
         };
         let current = NetworkTotals {
             rx_bytes: 220,
@@ -288,7 +288,7 @@ mod tests {
             rx_packets: 160,
             tx_packets: 80,
             rx_dropped_packets: 8,
-            tx_dropped_packets: 7,
+            tx_dropped_packets: Some(7),
         };
 
         let metrics = compute_network_metrics(previous, Instant::now(), current);
@@ -305,7 +305,7 @@ mod tests {
             rx_packets: 100,
             tx_packets: 50,
             rx_dropped_packets: 10,
-            tx_dropped_packets: 0,
+            tx_dropped_packets: Some(0),
         };
         let current = NetworkTotals {
             rx_bytes: 220,
@@ -313,7 +313,32 @@ mod tests {
             rx_packets: 90,
             tx_packets: 60,
             rx_dropped_packets: 11,
-            tx_dropped_packets: 0,
+            tx_dropped_packets: Some(0),
+        };
+
+        let metrics = compute_network_metrics(previous, Instant::now(), current);
+
+        assert_eq!(metrics.packet_loss_percent, None);
+    }
+
+    #[test]
+    fn packet_loss_is_absent_when_transmit_drop_counter_is_unavailable() {
+        let previous = NetworkSample {
+            observed_at: Instant::now() - Duration::from_secs(2),
+            rx_bytes: 100,
+            tx_bytes: 40,
+            rx_packets: 100,
+            tx_packets: 50,
+            rx_dropped_packets: 0,
+            tx_dropped_packets: Some(0),
+        };
+        let current = NetworkTotals {
+            rx_bytes: 220,
+            tx_bytes: 100,
+            rx_packets: 160,
+            tx_packets: 80,
+            rx_dropped_packets: 0,
+            tx_dropped_packets: None,
         };
 
         let metrics = compute_network_metrics(previous, Instant::now(), current);

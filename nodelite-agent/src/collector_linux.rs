@@ -131,7 +131,7 @@ impl HostCollector {
             rx_packets: network_totals.rx_packets,
             tx_packets: network_totals.tx_packets,
             rx_dropped_packets: network_totals.rx_dropped_packets,
-            tx_dropped_packets: network_totals.tx_dropped_packets,
+            tx_dropped_packets: Some(network_totals.tx_dropped_packets),
         });
         super::log_network_rate_anomalies(self.network_rate_baselines.observe(
             network_metrics.rx_bytes_per_sec,
@@ -421,6 +421,6 @@ fn parse_network_line_counters(counters: &str, iface: &str) -> Result<NetworkTot
         rx_packets: values[1],
         tx_packets: values[9],
         rx_dropped_packets: values[3],
-        tx_dropped_packets: values[11],
+        tx_dropped_packets: Some(values[11]),
     })
 }

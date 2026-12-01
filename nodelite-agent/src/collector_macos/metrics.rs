@@ -197,11 +197,45 @@ fn collect_network_totals_via_sysctl(cache: &mut NetworkInterfaceCache) -> Resul
         }
     }
 
-    let (totals, indices) = collect_network_totals_and_indices_via_iflist2(len)?;
+    let (mut totals, indices) = collect_network_totals_and_indices_via_iflist2(len)?;
+    totals.tx_dropped_packets = collect_tx_dropped_packets(&indices);
     let signature = NetworkInterfaceSignature::from_indices(&indices);
     cache.list_len = Some(len);
     cache.indices = indices;
     Ok(NetworkReading { totals, signature })
+}
+
+fn collect_tx_dropped_packets(indices: &[u16]) -> Option<u64> {
+    if indices.is_empty() {
+        return None;
+    }
+
+    let counters = indices.iter().map(|index| {
+        let data = syscall::collect_interface_data(*index)?;
+        if data.ifmd_flags & libc::IFF_LOOPBACK as libc::c_uint != 0
+            || data.ifmd_flags & libc::IFF_UP as libc::c_uint == 0
+        {
+            return Err(anyhow!(
+                "interface {index} changed flags while reading transmit drops"
+            ));
+        }
+        Ok(data.ifmd_snd_drops)
+    });
+    match sum_tx_drop_counters(counters) {
+        Ok(total) => Some(total),
+        Err(error) => {
+            warn!(error = ?error, "failed to read macOS transmit drop counters");
+            None
+        }
+    }
+}
+
+pub(super) fn sum_tx_drop_counters(
+    counters: impl IntoIterator<Item = Result<libc::c_uint>>,
+) -> Result<u64> {
+    counters.into_iter().try_fold(0_u64, |total, counter| {
+        Ok(total.saturating_add(u64::from(counter?)))
+    })
 }
 
 fn collect_network_totals_and_indices_via_iflist2(len: usize) -> Result<(NetworkTotals, Vec<u16>)> {
@@ -269,7 +303,7 @@ pub(super) fn parse_network_totals_and_indices_from_iflist2(
             rx_packets,
             tx_packets,
             rx_dropped_packets,
-            tx_dropped_packets: 0,
+            tx_dropped_packets: None,
         },
         indices,
     )
@@ -281,6 +315,7 @@ fn collect_cached_network_totals(cache: &NetworkInterfaceCache) -> Result<Networ
     let mut rx_packets = 0_u64;
     let mut tx_packets = 0_u64;
     let mut rx_dropped_packets = 0_u64;
+    let mut tx_dropped_packets = 0_u64;
     for index in &cache.indices {
         let data = syscall::collect_interface_data(*index)?;
         if data.ifmd_flags & libc::IFF_LOOPBACK as libc::c_uint != 0
@@ -293,6 +328,7 @@ fn collect_cached_network_totals(cache: &NetworkInterfaceCache) -> Result<Networ
         rx_packets = rx_packets.saturating_add(data.ifmd_data.ifi_ipackets);
         tx_packets = tx_packets.saturating_add(data.ifmd_data.ifi_opackets);
         rx_dropped_packets = rx_dropped_packets.saturating_add(data.ifmd_data.ifi_iqdrops);
+        tx_dropped_packets = tx_dropped_packets.saturating_add(u64::from(data.ifmd_snd_drops));
     }
     Ok(NetworkTotals {
         rx_bytes,
@@ -300,7 +336,7 @@ fn collect_cached_network_totals(cache: &NetworkInterfaceCache) -> Result<Networ
         rx_packets,
         tx_packets,
         rx_dropped_packets,
-        tx_dropped_packets: 0,
+        tx_dropped_packets: Some(tx_dropped_packets),
     })
 }
 
@@ -367,7 +403,7 @@ fn collect_network_totals_via_ifaddrs() -> Result<NetworkReading> {
             rx_packets,
             tx_packets,
             rx_dropped_packets,
-            tx_dropped_packets: 0,
+            tx_dropped_packets: None,
         },
         signature: NetworkInterfaceSignature::from_names(sampled_names),
     })
