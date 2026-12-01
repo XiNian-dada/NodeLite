@@ -278,3 +278,55 @@ fn repeated_collection_does_not_accumulate_host_port_send_rights() {
         "host port send refs grew from {before} to {after}"
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn cancelled_blocking_wait_preserves_cpu_delta_baseline() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::super::shared::CpuSample;
+
+    let collector = super::super::new_collector();
+    let previous = CpuSample {
+        total: 100,
+        idle: 40,
+    };
+    let expected = (previous.total, previous.idle);
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+
+    let first = super::super::with_collector_blocking(&collector.state, move |state| {
+        state.previous_cpu = Some(previous);
+        let _ = started_tx.send(());
+        release_rx
+            .recv()
+            .map_err(|error| anyhow::anyhow!("release first collection: {error}"))?;
+        Ok(())
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(10), first)
+            .await
+            .is_err()
+    );
+    tokio::time::timeout(Duration::from_secs(1), started_rx)
+        .await
+        .expect("first blocking collection should start")
+        .expect("first blocking collection should signal start");
+
+    let next = super::super::with_collector_blocking(&collector.state, |state| {
+        Ok(state.previous_cpu.map(|sample| (sample.total, sample.idle)))
+    });
+    tokio::pin!(next);
+    tokio::select! {
+        result = &mut next => panic!("follow-up collection should wait for the active collector: {result:?}"),
+        _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+    }
+
+    release_tx
+        .send(())
+        .expect("release first blocking collection");
+    assert_eq!(
+        next.await.expect("follow-up collection should finish"),
+        Some(expected)
+    );
+}

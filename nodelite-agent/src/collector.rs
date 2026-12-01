@@ -1,7 +1,10 @@
 //! 主机指标采集器入口:按目标平台分派到具体实现。
 
-use anyhow::{Context, Result};
+use std::sync::{Arc, Mutex};
+
+use anyhow::{Context, Result, anyhow};
 use nodelite_proto::{AgentConfig, NodeIdentity, NodeSnapshot};
+use tokio::sync::Semaphore;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use tracing::warn;
@@ -18,19 +21,100 @@ mod mount_probe;
 #[path = "collector_linux.rs"]
 mod collector_linux;
 #[cfg(target_os = "linux")]
-pub use collector_linux::{HostCollector, new_collector};
+use collector_linux::{
+    HostCollector as PlatformCollector, new_collector as new_platform_collector,
+};
 
 #[cfg(target_os = "macos")]
 #[path = "collector_macos.rs"]
 mod collector_macos;
 #[cfg(target_os = "macos")]
-pub use collector_macos::{HostCollector, new_collector};
+use collector_macos::{
+    HostCollector as PlatformCollector, new_collector as new_platform_collector,
+};
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 #[path = "collector_unsupported.rs"]
 mod collector_unsupported;
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub use collector_unsupported::{HostCollector, new_collector};
+use collector_unsupported::{
+    HostCollector as PlatformCollector, new_collector as new_platform_collector,
+};
+
+/// 持有跨采样差分状态并安全协调阻塞采样的主机采集器。
+pub struct HostCollector {
+    state: BlockingCollector<PlatformCollector>,
+}
+
+pub fn new_collector() -> HostCollector {
+    HostCollector {
+        state: BlockingCollector::new(new_platform_collector()),
+    }
+}
+
+impl HostCollector {
+    /// 同步读取节点身份；异步运行路径应使用 [`collect_identity_blocking`]。
+    pub fn collect_identity(
+        &self,
+        config: &AgentConfig,
+        agent_version: &str,
+    ) -> Result<NodeIdentity> {
+        let state = self
+            .state
+            .state
+            .lock()
+            .map_err(|_| anyhow!("collector state lock poisoned"))?;
+        state.collect_identity(config, agent_version)
+    }
+
+    /// 同步读取主机快照；异步运行路径应使用 [`collect_snapshot_blocking`]。
+    pub fn collect_snapshot(&mut self, ignored_filesystems: &[String]) -> Result<NodeSnapshot> {
+        let mut state = self
+            .state
+            .state
+            .lock()
+            .map_err(|_| anyhow!("collector state lock poisoned"))?;
+        state.collect_snapshot(ignored_filesystems)
+    }
+}
+
+struct BlockingCollector<T> {
+    state: Arc<Mutex<T>>,
+    slot: Arc<Semaphore>,
+}
+
+impl<T> BlockingCollector<T> {
+    fn new(state: T) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(state)),
+            slot: Arc::new(Semaphore::new(1)),
+        }
+    }
+
+    async fn run<R, F>(&self, operation: F) -> Result<R>
+    where
+        T: Send + 'static,
+        R: Send + 'static,
+        F: FnOnce(&mut T) -> Result<R> + Send + 'static,
+    {
+        // Why: the blocking task owns shared state and its permit, so cancelling
+        // this future cannot replace the collector or start a concurrent sample.
+        let permit = Arc::clone(&self.slot)
+            .acquire_owned()
+            .await
+            .context("collector blocking slot closed")?;
+        let state = Arc::clone(&self.state);
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let mut state = state
+                .lock()
+                .map_err(|_| anyhow!("collector state lock poisoned"))?;
+            operation(&mut state)
+        })
+        .await
+        .context("collector blocking task failed")?
+    }
+}
 
 /// 在 Tokio 的 blocking 线程池中采集节点标识，避免在异步 worker 线程上执行耗时的文件系统读取或 FFI 调用。
 pub async fn collect_identity_blocking(
@@ -38,7 +122,7 @@ pub async fn collect_identity_blocking(
     config: AgentConfig,
     agent_version: String,
 ) -> Result<NodeIdentity> {
-    with_collector_blocking(collector, move |collector| {
+    with_collector_blocking(&collector.state, move |collector| {
         collector.collect_identity(&config, &agent_version)
     })
     .await
@@ -50,27 +134,22 @@ pub async fn collect_snapshot_blocking(
     ignored_filesystems: &[String],
 ) -> Result<NodeSnapshot> {
     let ignored_filesystems = ignored_filesystems.to_vec();
-    with_collector_blocking(collector, move |collector| {
+    with_collector_blocking(&collector.state, move |collector| {
         collector.collect_snapshot(&ignored_filesystems)
     })
     .await
 }
 
-async fn with_collector_blocking<T, F>(collector: &mut HostCollector, operation: F) -> Result<T>
+async fn with_collector_blocking<S, T, F>(
+    collector: &BlockingCollector<S>,
+    operation: F,
+) -> Result<T>
 where
+    S: Send + 'static,
     T: Send + 'static,
-    F: FnOnce(&mut HostCollector) -> Result<T> + Send + 'static,
+    F: FnOnce(&mut S) -> Result<T> + Send + 'static,
 {
-    // Why: 通过所有权置换将 collector 移动至 spawn_blocking 线程闭包，并在任务完成后物归原位，避免异步锁开销同时保持 delta 状态连续性。
-    let mut owned = std::mem::replace(collector, new_collector());
-    let (returned, result) = tokio::task::spawn_blocking(move || {
-        let result = operation(&mut owned);
-        (owned, result)
-    })
-    .await
-    .context("collector blocking task failed")?;
-    *collector = returned;
-    result
+    collector.run(operation).await
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -94,12 +173,12 @@ mod tests {
 
     use anyhow::anyhow;
 
-    use super::{new_collector, with_collector_blocking};
+    use super::{BlockingCollector, new_collector, with_collector_blocking};
 
     #[tokio::test(flavor = "current_thread")]
     async fn collector_blocking_helper_keeps_async_runtime_responsive() {
-        let mut collector = new_collector();
-        let blocking = with_collector_blocking(&mut collector, |_collector| {
+        let collector = new_collector();
+        let blocking = with_collector_blocking(&collector.state, |_collector| {
             std::thread::sleep(Duration::from_millis(50));
             Err::<(), _>(anyhow!("finished after blocking sleep"))
         });
@@ -114,5 +193,53 @@ mod tests {
             .await
             .expect_err("test operation should return its sentinel error");
         assert!(error.to_string().contains("finished after blocking sleep"));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn cancelled_wait_keeps_state_and_serializes_followup_collection() {
+        let collector = BlockingCollector::new(0_usize);
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+
+        let first = collector.run(move |state| {
+            *state += 1;
+            let _ = started_tx.send(());
+            release_rx
+                .recv()
+                .map_err(|error| anyhow!("release first collection: {error}"))?;
+            Ok(*state)
+        });
+        assert!(
+            tokio::time::timeout(Duration::from_millis(10), first)
+                .await
+                .is_err()
+        );
+        tokio::time::timeout(Duration::from_secs(1), started_rx)
+            .await
+            .expect("first blocking collection should start")
+            .expect("first blocking collection should signal start");
+
+        let (second_started_tx, mut second_started_rx) = tokio::sync::oneshot::channel();
+        let second = collector.run(move |state| {
+            let _ = second_started_tx.send(());
+            *state += 1;
+            Ok(*state)
+        });
+        tokio::pin!(second);
+
+        tokio::select! {
+            result = &mut second => panic!("follow-up collection bypassed the active slot: {result:?}"),
+            _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+        }
+        assert!(second_started_rx.try_recv().is_err());
+
+        release_tx
+            .send(())
+            .expect("release first blocking collection");
+        assert_eq!(
+            second.await.expect("follow-up collection should complete"),
+            2
+        );
+        assert!(second_started_rx.try_recv().is_ok());
     }
 }
