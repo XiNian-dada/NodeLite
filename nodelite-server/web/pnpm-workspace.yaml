@@ -11,6 +11,8 @@ overrides:
   js-beautify@1.15.4: 2.0.3
   # Why: js-beautify uses globSync, which is retained by the patched glob major.
   "js-beautify@2.0.3>glob": 14.0.7
+  # Why: current ESLint and parser ranges resolve affected 10.x releases; keep the API-compatible patched line.
+  minimatch: 11.0.10
   nopt@10.0.1: 9.0.0
   postcss@8.5.15: 8.5.23
   brace-expansion: 5.0.12
