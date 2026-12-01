@@ -6,7 +6,8 @@ allowBuilds:
   vue-demi: true
 
 overrides:
-  vite: ^6.4.4
+  # Why: keep the dev server at or above the GHSA-fixed Vite release.
+  vite: ^6.4.6
   js-beautify@1.15.4: 2.0.3
   nopt@10.0.1: 9.0.0
   postcss@8.5.15: 8.5.23
