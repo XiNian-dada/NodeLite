@@ -7,12 +7,17 @@ import { ApiAbortError } from '@/api/client';
 export const SPARK_WINDOW_HOURS = 3;
 export const SPARK_MAX_POINTS = 180;
 export const SPARK_REFRESH_MS = 60 * 1000;
+export const SPARK_RETRY_BASE_MS = 5 * 1000;
+export const SPARK_RETRY_MAX_MS = 60 * 1000;
+const SPARK_RETRY_MAX_FAILURES = Math.ceil(Math.log2(SPARK_RETRY_MAX_MS / SPARK_RETRY_BASE_MS)) + 1;
 
 export interface NodeHistoryEntry {
   points: HistoryPoint[];
   fetchedAt: number;
   loading: boolean;
   error: Error | null;
+  failureCount: number;
+  retryAfter: number;
 }
 
 /**
@@ -39,6 +44,8 @@ export const useNodeHistoryStore = defineStore('nodeHistory', () => {
       fetchedAt: 0,
       loading: false,
       error: null,
+      failureCount: 0,
+      retryAfter: 0,
     };
     entries[nodeId] = created;
     return entries[nodeId];
@@ -56,9 +63,15 @@ export const useNodeHistoryStore = defineStore('nodeHistory', () => {
         maxPoints: SPARK_MAX_POINTS,
       });
       entry.fetchedAt = Date.now();
+      entry.failureCount = 0;
+      entry.retryAfter = 0;
     } catch (e) {
       if (!(e instanceof ApiAbortError)) {
         entry.error = e instanceof Error ? e : new Error(String(e));
+        entry.failureCount = Math.min(entry.failureCount + 1, SPARK_RETRY_MAX_FAILURES);
+        const exponent = entry.failureCount - 1;
+        const delayMs = Math.min(SPARK_RETRY_BASE_MS * 2 ** exponent, SPARK_RETRY_MAX_MS);
+        entry.retryAfter = Date.now() + delayMs;
       }
     } finally {
       entry.loading = false;
@@ -68,9 +81,11 @@ export const useNodeHistoryStore = defineStore('nodeHistory', () => {
 
   async function loadIfStale(nodeId: string, ttlMs = SPARK_REFRESH_MS): Promise<void> {
     const entry = entries[nodeId];
-    if (entry && entry.fetchedAt > 0 && Date.now() - entry.fetchedAt < ttlMs) {
+    const now = Date.now();
+    if (entry && entry.fetchedAt > 0 && now - entry.fetchedAt < ttlMs) {
       return;
     }
+    if (entry && now < entry.retryAfter) return;
     await fetchNow(nodeId);
   }
 

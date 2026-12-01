@@ -4,7 +4,12 @@ import { watch } from 'vue';
 import type { HistoryPoint } from '@/api';
 import { ApiAbortError, ApiError } from '@/api/client';
 import { apiClient } from '@/api';
-import { useNodeHistoryStore, SPARK_REFRESH_MS } from './nodeHistory';
+import {
+  SPARK_REFRESH_MS,
+  SPARK_RETRY_BASE_MS,
+  SPARK_RETRY_MAX_MS,
+  useNodeHistoryStore,
+} from './nodeHistory';
 
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
@@ -113,6 +118,55 @@ describe('useNodeHistoryStore', () => {
     await store.loadIfStale('a');
     expect(store.entries['a']?.error).toBeInstanceOf(ApiError);
     expect(store.points('a')).toEqual([]);
+  });
+
+  it('backs off snapshot-triggered retries and resumes after the delay', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(3_000_000);
+    mockHistory
+      .mockRejectedValueOnce(new ApiError(503, 'temporarily unavailable'))
+      .mockResolvedValueOnce([historyPoint(0.42)]);
+    const store = useNodeHistoryStore();
+
+    await store.loadIfStale('a');
+    expect(store.entries['a']?.retryAfter).toBe(Date.now() + SPARK_RETRY_BASE_MS);
+    await Promise.all(Array.from({ length: 6 }, () => store.loadIfStale('a')));
+    expect(mockHistory).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(SPARK_RETRY_BASE_MS - 1);
+    await store.loadIfStale('a');
+    expect(mockHistory).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await store.loadIfStale('a');
+    expect(mockHistory).toHaveBeenCalledTimes(2);
+    expect(store.points('a')).toEqual([historyPoint(0.42)]);
+    expect(store.entries['a']?.failureCount).toBe(0);
+    expect(store.entries['a']?.retryAfter).toBe(0);
+
+    await store.loadIfStale('a');
+    expect(mockHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it('caps repeated retry backoff and allows forceReload to bypass it', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(4_000_000);
+    mockHistory.mockRejectedValue(new ApiError(503, 'temporarily unavailable'));
+    const store = useNodeHistoryStore();
+    const expectedDelays = [5_000, 10_000, 20_000, 40_000, SPARK_RETRY_MAX_MS, SPARK_RETRY_MAX_MS];
+
+    for (const delay of expectedDelays) {
+      await store.forceReload('a');
+      const entry = store.entries['a'];
+      expect(entry?.retryAfter).toBe(Date.now() + delay);
+      vi.setSystemTime(entry?.retryAfter ?? Date.now());
+    }
+
+    mockHistory.mockResolvedValueOnce([]);
+    await store.forceReload('a');
+    expect(mockHistory).toHaveBeenCalledTimes(expectedDelays.length + 1);
+    expect(store.entries['a']?.failureCount).toBe(0);
+    expect(store.entries['a']?.retryAfter).toBe(0);
   });
 
   it('swallows ApiAbortError silently', async () => {
