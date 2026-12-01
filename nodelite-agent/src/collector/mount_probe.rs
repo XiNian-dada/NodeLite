@@ -1,7 +1,9 @@
 //! 挂载点容量探测的超时、冷却与卡死探测记账（与平台无关，便于在任意主机上测试）。
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -13,6 +15,44 @@ pub(crate) const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) const DEFAULT_PROBE_COOLDOWN: Duration = Duration::from_secs(60);
 // 探测线程只执行一次系统调用，不需要默认的 2MiB 栈。
 const PROBE_THREAD_STACK_BYTES: usize = 64 * 1024;
+/// 卡住的系统调用不可取消，因此跨所有 HostCollector 限制阻塞线程总数。
+const MAX_IN_FLIGHT_PROBES: usize = 16;
+static GLOBAL_PROBE_BUDGET: OnceLock<Arc<ProbeBudget>> = OnceLock::new();
+
+struct ProbeBudget {
+    active: AtomicUsize,
+    limit: usize,
+}
+
+impl ProbeBudget {
+    fn new(limit: usize) -> Self {
+        Self {
+            active: AtomicUsize::new(0),
+            limit,
+        }
+    }
+
+    fn acquire(self: &Arc<Self>) -> Option<ProbePermit> {
+        let acquired = self
+            .active
+            .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |active| {
+                (active < self.limit).then_some(active + 1)
+            });
+        acquired.ok().map(|_| ProbePermit(Arc::clone(self)))
+    }
+}
+
+struct ProbePermit(Arc<ProbeBudget>);
+
+impl Drop for ProbePermit {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::Release);
+    }
+}
+
+fn global_probe_budget() -> Arc<ProbeBudget> {
+    Arc::clone(GLOBAL_PROBE_BUDGET.get_or_init(|| Arc::new(ProbeBudget::new(MAX_IN_FLIGHT_PROBES))))
+}
 
 struct MountState<T> {
     last: Option<T>,
@@ -36,6 +76,7 @@ pub(crate) struct MountProbes<T> {
     mounts: HashMap<String, MountState<T>>,
     timeout: Duration,
     cooldown: Duration,
+    budget: Arc<ProbeBudget>,
 }
 
 impl<T: Clone + Send + 'static> Default for MountProbes<T> {
@@ -46,10 +87,15 @@ impl<T: Clone + Send + 'static> Default for MountProbes<T> {
 
 impl<T: Clone + Send + 'static> MountProbes<T> {
     pub(crate) fn new(timeout: Duration, cooldown: Duration) -> Self {
+        Self::with_probe_budget(timeout, cooldown, global_probe_budget())
+    }
+
+    fn with_probe_budget(timeout: Duration, cooldown: Duration, budget: Arc<ProbeBudget>) -> Self {
         Self {
             mounts: HashMap::new(),
             timeout,
             cooldown,
+            budget,
         }
     }
 
@@ -90,12 +136,24 @@ impl<T: Clone + Send + 'static> MountProbes<T> {
                 continue;
             }
 
+            let Some(permit) = self.budget.acquire() else {
+                warn!(
+                    mount_point = %mount_point,
+                    limit = self.budget.limit,
+                    "disk probe concurrency limit reached; reusing last capacity",
+                );
+                state.cooldown_until = Some(now + cooldown);
+                results[index] = state.last.clone();
+                continue;
+            };
+
             let (sender, receiver) = mpsc::sync_channel(1);
             let spawned = std::thread::Builder::new()
                 .name("nodelite-statvfs".to_string())
                 .stack_size(PROBE_THREAD_STACK_BYTES)
                 .spawn(move || {
-                    // 接收端可能已因挂载点消失而被丢弃，此时结果无人需要。
+                    let _permit = permit;
+                    // 接收端可能已因挂载点消失而被丢弃，此时结果无人需要；额度保留到系统调用返回。
                     let _ = sender.send(probe());
                 });
             match spawned {
@@ -197,19 +255,27 @@ impl<T: Clone> MountState<T> {
 mod tests {
     use std::collections::HashSet;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
     use anyhow::anyhow;
 
-    use super::MountProbes;
+    use super::{MountProbes, ProbeBudget};
 
     const TIMEOUT: Duration = Duration::from_millis(20);
     const COOLDOWN: Duration = Duration::from_secs(60);
 
     fn probes() -> MountProbes<u64> {
         MountProbes::new(TIMEOUT, COOLDOWN)
+    }
+
+    #[test]
+    fn default_mount_probes_share_the_process_budget() {
+        let first = probes();
+        let second = probes();
+
+        assert!(Arc::ptr_eq(&first.budget, &second.budget));
     }
 
     #[test]
@@ -345,6 +411,69 @@ mod tests {
             "five hung mounts took {elapsed:?}, expected about one timeout"
         );
         drop(release);
+    }
+
+    #[test]
+    fn blocked_mount_probes_share_a_process_wide_budget_until_they_finish() {
+        struct ReleaseOnDrop(Arc<AtomicBool>);
+
+        impl Drop for ReleaseOnDrop {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+
+        let budget = Arc::new(ProbeBudget::new(2));
+        let release = Arc::new(AtomicBool::new(false));
+        let _release_on_drop = ReleaseOnDrop(Arc::clone(&release));
+        let started = Arc::new(AtomicUsize::new(0));
+        let mut first = MountProbes::with_probe_budget(TIMEOUT, COOLDOWN, Arc::clone(&budget));
+        let now = Instant::now();
+        let requests = (0..12)
+            .map(|index| {
+                let release = Arc::clone(&release);
+                let started = Arc::clone(&started);
+                let probe: Box<dyn FnOnce() -> anyhow::Result<u64> + Send> = Box::new(move || {
+                    started.fetch_add(1, Ordering::SeqCst);
+                    while !release.load(Ordering::Acquire) {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    Ok(index)
+                });
+                (format!("/blocked-{index}"), probe)
+            })
+            .collect();
+        let results = first.probe_all(now, requests);
+        assert_eq!(results, vec![None; 12]);
+        assert_eq!(started.load(Ordering::SeqCst), 2);
+        assert_eq!(budget.active.load(Ordering::Acquire), 2);
+
+        let mut second = MountProbes::with_probe_budget(TIMEOUT, COOLDOWN, Arc::clone(&budget));
+        let extra_started = Arc::clone(&started);
+        assert_eq!(
+            second.probe("/another-collector", now, move || {
+                extra_started.fetch_add(1, Ordering::SeqCst);
+                Ok(99)
+            }),
+            None,
+            "a second collector must share the exhausted process-wide budget"
+        );
+        assert_eq!(started.load(Ordering::SeqCst), 2);
+        assert_eq!(budget.active.load(Ordering::Acquire), 2);
+
+        release.store(true, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while budget.active.load(Ordering::Acquire) != 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(budget.active.load(Ordering::Acquire), 0);
+
+        let mut recovered = MountProbes::with_probe_budget(TIMEOUT, COOLDOWN, Arc::clone(&budget));
+        assert_eq!(
+            recovered.probe("/recovered", Instant::now(), || Ok(7)),
+            Some(7)
+        );
+        assert_eq!(budget.active.load(Ordering::Acquire), 0);
     }
 
     #[test]
