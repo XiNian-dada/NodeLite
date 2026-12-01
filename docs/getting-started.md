@@ -11,15 +11,11 @@ nav_order: 2
 
 - 一台 Linux（systemd）主机运行 Server。生产环境建议有一个解析到它的域名，并通过反向代理提供 HTTPS。
 - 被监控的机器（Linux 或 macOS）只需要能出站访问 Server 的 HTTPS 端口，不需要开放入站端口。
-- 生产环境请使用 [GitHub Releases](https://github.com/XiNian-dada/NodeLite/releases) 中的正式版本；`-rc`、`-beta` 为预发布版本。
+- 生产环境请使用公开 [GitHub Releases](https://github.com/XiNian-dada/NodeLite/releases) 中的正式版本；`-rc`、`-beta` 为预发布版本。如要使用私有 Forgejo Release，请按[私有 Release 安装说明](forgejo.md#从私有-release-安装或恢复升级)登录下载固定版本并核验构建信息与 SHA-256；不要把凭据写进 URL 或公开文档。
 
 ## 1. 安装 Server
 
-```bash
-curl -fsSL https://github.com/XiNian-dada/NodeLite/releases/latest/download/install-server.sh | sudo sh
-```
-
-安装器会识别 CPU 架构、校验下载文件的 SHA256、询问安装目录（默认 `/opt/nodelite`）、监听地址、对外访问地址和管理员密码，然后生成 systemd 服务并启动 `nodelite-server`。
+先选择固定版本，并按[发布来源验证](release-provenance.md)下载、验证 `install-server.sh` 后再执行安装。旧版若没有可验证的 GitHub artifact attestation，SHA-256 只能证明安装器与同一 Release 的清单一致，不能独立证明发布来源；严格要求来源证明的环境应停止安装，不要退回到 `curl | sudo sh`。使用私有 Forgejo Release 时，改按[对应安装说明](forgejo.md#从私有-release-安装或恢复升级)获取和校验附件；其中 `BUILD_INFO.json` 同样不是签名证明。
 
 Server 默认监听 `127.0.0.1:8080`，需要通过[反向代理](reverse-proxy.md)对外提供访问。
 
