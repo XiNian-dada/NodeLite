@@ -25,6 +25,8 @@ mod writer;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -124,6 +126,7 @@ impl From<HistoryQueryError> for HistoryError {
 pub struct HistoryStore {
     db_path: Arc<PathBuf>,
     available: Arc<AtomicBool>,
+    initialize_lock: Arc<Mutex<()>>,
     /// 持久化 SQLite 写连接,由 writer task 短暂持有。
     write_connection: Arc<Mutex<Option<Connection>>>,
     /// 节点 → 上一次成功节流通过的时间。每次 record_status 只做一次
@@ -158,6 +161,10 @@ pub struct HistoryStore {
     query_limiter: HistoryQueryLimiter,
     #[cfg(test)]
     query_probe: Option<Arc<HistoryQueryProbe>>,
+    #[cfg(test)]
+    initialization_attempts: Arc<AtomicUsize>,
+    #[cfg(test)]
+    writer_start_count: Arc<AtomicUsize>,
 }
 
 impl HistoryStore {
@@ -224,6 +231,7 @@ impl HistoryStore {
         Self {
             db_path: Arc::clone(&db_path),
             available: Arc::new(AtomicBool::new(false)),
+            initialize_lock: Arc::new(Mutex::new(())),
             write_connection: Arc::new(Mutex::new(None)),
             last_written_at: Arc::new(Mutex::new(HashMap::new())),
             last_pruned_at: Arc::new(AtomicI64::new(0)),
@@ -247,6 +255,10 @@ impl HistoryStore {
             query_limiter: HistoryQueryLimiter::new(query_limit),
             #[cfg(test)]
             query_probe: None,
+            #[cfg(test)]
+            initialization_attempts: Arc::new(AtomicUsize::new(0)),
+            #[cfg(test)]
+            writer_start_count: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -258,6 +270,13 @@ impl HistoryStore {
 
     /// 初始化数据库 + 启动 writer task。失败不会抛出,仅记录警告并保持 `available=false`。
     pub async fn initialize(&self) {
+        let _initialize_guard = self.initialize_lock.lock().await;
+        if self.is_available() {
+            return;
+        }
+        #[cfg(test)]
+        self.initialization_attempts.fetch_add(1, Ordering::Relaxed);
+
         let db_path = Arc::clone(&self.db_path);
         let sqlite_busy_timeout_secs = self.sqlite_busy_timeout_secs;
         let result = tokio::task::spawn_blocking(move || {
@@ -273,11 +292,11 @@ impl HistoryStore {
                     let mut guard = self.write_connection.lock().await;
                     *guard = Some(write_connection);
                 }
-                self.available.store(true, Ordering::Relaxed);
                 self.spawn_writer_task().await;
                 self.traffic
                     .start(traffic::TRAFFIC_LOAD_RETRY_INTERVAL)
                     .await;
+                self.available.store(true, Ordering::Relaxed);
             }
             Ok(Err(error)) => {
                 error!(
@@ -293,6 +312,9 @@ impl HistoryStore {
 
     /// 启动后台 writer task:消费 channel,做 batch transaction 写入。
     async fn spawn_writer_task(&self) {
+        #[cfg(test)]
+        self.writer_start_count.fetch_add(1, Ordering::Relaxed);
+
         let (tx, rx) = bounded_mpsc_channel(HISTORY_CHANNEL_CAPACITY);
         {
             let mut guard = self.writer_tx.write().await;
@@ -314,6 +336,16 @@ impl HistoryStore {
 
     pub fn is_available(&self) -> bool {
         self.available.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn initialization_attempts(&self) -> usize {
+        self.initialization_attempts.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn writer_start_count(&self) -> usize {
+        self.writer_start_count.load(Ordering::Relaxed)
     }
 
     pub(crate) fn write_metrics(&self) -> HistoryWriteMetrics {

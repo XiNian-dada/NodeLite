@@ -59,7 +59,10 @@ use crate::state::SharedState;
 use crate::ws::{ws_browser_handler, ws_handler};
 
 mod config_checks;
+mod history_recovery;
 mod shutdown;
+
+use self::history_recovery::spawn_history_recovery;
 
 pub(crate) const PROTECTED_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; img-src 'self' data:; \
      connect-src 'self' https://api.github.com; font-src 'self'; \
@@ -102,14 +105,26 @@ pub(crate) async fn run_server(config_path: &Path) -> Result<()> {
         validate_password_strength(&auth_config.password)?;
     }
 
-    let runtime =
+    let mut runtime =
         initialize_server_runtime(config_path, Arc::clone(&config), readonly_route_auth).await?;
     let shutdown = runtime.state.shutdown.clone();
+    let history = runtime.state.history.clone();
+    let readiness = runtime.state.readiness.clone();
+    let registry = runtime.state.registry.clone();
     let app = build_router(runtime.state);
 
     let listener = TcpListener::bind(listen_addr)
         .await
         .with_context(|| format!("failed to bind server listener to {listen_addr}"))?;
+
+    if !history.is_available() {
+        runtime.background_tasks.push(spawn_history_recovery(
+            history,
+            readiness,
+            registry,
+            shutdown.clone(),
+        ));
+    }
 
     info!(
         listen = %listen_addr,
