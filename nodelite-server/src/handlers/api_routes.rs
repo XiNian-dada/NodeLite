@@ -11,7 +11,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use nodelite_proto::timestamp::UtcTimestamp;
 use serde::{Deserialize, Serialize};
-use tracing::error;
+use tracing::{error, warn};
 
 use crate::AppState;
 use crate::audit::{AuditEventType, AuditLogError, AuditQuery};
@@ -399,7 +399,20 @@ pub(crate) async fn node_history(
             let history_error = match &error {
                 HistoryError::Query(_) => "query_failed",
                 HistoryError::TaskFailed(_) => "task_failed",
+                HistoryError::QueryQueueFull => "query_queue_full",
+                HistoryError::QueryWaitTimedOut => "query_wait_timeout",
             };
+            if matches!(
+                &error,
+                HistoryError::QueryQueueFull | HistoryError::QueryWaitTimedOut
+            ) {
+                warn!(
+                    node_id = %node_id,
+                    history_error,
+                    "history query rejected by admission limit"
+                );
+                return history_query_overloaded_response();
+            }
             error!(
                 node_id = %node_id,
                 history_error,
@@ -409,6 +422,15 @@ pub(crate) async fn node_history(
             (StatusCode::SERVICE_UNAVAILABLE, "history store unavailable").into_response()
         }
     }
+}
+
+fn history_query_overloaded_response() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(header::RETRY_AFTER, "1")],
+        "history query capacity exhausted",
+    )
+        .into_response()
 }
 
 /// 节点最近的 Agent 运行日志。用于排查断链、重连、token 续期等偶发问题。
@@ -428,7 +450,17 @@ pub(crate) async fn node_logs(
 mod tests {
     use axum::body::Bytes;
 
-    use super::metrics_response_body;
+    use axum::http::{StatusCode, header};
+
+    use super::{history_query_overloaded_response, metrics_response_body};
+
+    #[test]
+    fn history_query_overload_returns_retryable_service_unavailable() {
+        let response = history_query_overloaded_response();
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()[header::RETRY_AFTER], "1");
+    }
 
     #[test]
     fn metrics_response_body_size_metric_matches_final_body_len() {

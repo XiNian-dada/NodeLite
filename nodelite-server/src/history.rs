@@ -46,7 +46,7 @@ use self::init::{initialize_database, open_read_connection};
 use self::query::HISTORY_QUERY_SQL;
 use self::query::{HistoryQueryError, query_history_between};
 pub(crate) use self::query_limit::HistoryQueryRuntimeMetrics;
-use self::query_limit::{HistoryQueryLimiter, HistoryQueryPermit};
+use self::query_limit::{HistoryQueryAcquireError, HistoryQueryLimiter, HistoryQueryPermit};
 #[cfg(test)]
 use self::test_probe::HistoryQueryProbe;
 pub(crate) use self::traffic::{TrafficLedgerHealth, TrafficPersistenceError, TrafficSample};
@@ -89,6 +89,8 @@ pub type HistoryResult<T> = std::result::Result<T, HistoryError>;
 pub enum HistoryError {
     Query(anyhow::Error),
     TaskFailed(anyhow::Error),
+    QueryQueueFull,
+    QueryWaitTimedOut,
 }
 
 impl std::fmt::Display for HistoryError {
@@ -96,6 +98,8 @@ impl std::fmt::Display for HistoryError {
         match self {
             Self::Query(_) => f.write_str("history query failed"),
             Self::TaskFailed(_) => f.write_str("history query task failed"),
+            Self::QueryQueueFull => f.write_str("history query queue is full"),
+            Self::QueryWaitTimedOut => f.write_str("history query wait timed out"),
         }
     }
 }
@@ -104,6 +108,7 @@ impl std::error::Error for HistoryError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Query(error) | Self::TaskFailed(error) => Some(error.root_cause()),
+            Self::QueryQueueFull | Self::QueryWaitTimedOut => None,
         }
     }
 }
@@ -344,9 +349,16 @@ impl HistoryStore {
     }
 
     async fn acquire_query_permit(&self) -> HistoryResult<HistoryQueryPermit> {
-        self.query_limiter.acquire().await.map_err(|error| {
-            HistoryError::TaskFailed(anyhow!("history query limiter closed: {error}"))
-        })
+        self.query_limiter
+            .acquire()
+            .await
+            .map_err(|error| match error {
+                HistoryQueryAcquireError::Closed => {
+                    HistoryError::TaskFailed(anyhow!("history query limiter closed"))
+                }
+                HistoryQueryAcquireError::QueueFull => HistoryError::QueryQueueFull,
+                HistoryQueryAcquireError::WaitTimedOut => HistoryError::QueryWaitTimedOut,
+            })
     }
 
     fn cached_query(&self, cache_key: &CacheKey) -> Option<Vec<HistoryPoint>> {
