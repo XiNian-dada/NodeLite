@@ -5,13 +5,11 @@ nav_order: 7
 
 # 升级
 
-GitHub 下载地址已失效。Forgejo Release 可用后，普通 Server 和 Agent 请按 [私有 Release 恢复步骤](forgejo.md#从私有-release-安装或恢复升级)升级。下文记录旧 GitHub 发布链路。
+截至 2026-12-02，GitHub `releases/latest` 指向稳定版 `v3.0.4`，公开安装和 Server 自更新入口可下载该 Release。Forgejo 是私有主仓；私有 Forgejo Release 不会随源码 tag 镜像到 GitHub。普通安装和网页 Agent 更新是不同链路，后者另需有效的 GitHub Pages 签名元数据。
 
 **先升级 Server，再升级所有 Agent。** 旧版 Agent 可以继续用有效凭据上报，但不支持凭据续期的落盘确认，请在 Token 过期前完成升级。凭据续期与恢复的细节见 [Agent 凭证续期与安全升级](agent-credential-upgrades.md)。
 
-官方 [GitHub 签名更新源](https://xinian-dada.github.io/NodeLite/updates/)已经上线，当前提供
-`v3.1.0-rc.1` 的 Linux x86_64 / ARM64 `testing` 通道。普通 `latest` 仍选择最新正式版，
-`stable` 签名通道将在正式发布时另行启用。
+签名更新索引当前只列出 `v3.1.0-rc.1` 的 Linux x86_64 / ARM64 `testing` 通道，没有 `stable` scope。索引文件能访问不代表元数据未过期：在网页 Agent 更新前，必须检查 [在线状态文件](https://xinian-dada.github.io/NodeLite/updates/status.json) 的到期时间和 [Pages 续期工作流](github-agent-updates.md#后续发布续签和恢复)结果。普通 `latest` 仍选择最新正式版。
 
 | 当前情况 | 操作 |
 | --- | --- |
@@ -88,13 +86,12 @@ curl -fsSL https://github.com/XiNian-dada/NodeLite/releases/latest/download/inst
 
 ## 启用签名和网页更新
 
-官方签名源和两种 Linux 架构的首次启用包现已发布，普通用户无需配置密钥或自建服务器。
-在已有 Agent 主机执行[带固定摘要的启用命令](github-agent-updates.md#一次升级并启用网页更新)，
-脚本自动选择架构，校验外层 installer 和迁移包，安装本机签名更新器并允许网页触发。
-已经手动升级到 RC 的节点也需要这一步；更换 Agent 二进制本身不会开启网页更新。
+首次启用包固定到 `v3.1.0-rc.1`，会在已有 Agent 主机安装本机签名更新器并允许网页触发；
+已经手动升级到 RC 的节点也需要这一步。更换 Agent 二进制本身不会开启网页更新。
 
-首次执行前从可信发布审批记录核对脚本及 root 的固定摘要。该命令已固定到 `v3.1.0-rc.1`
-和当前 GitHub 源，不要改用 `latest`，也不要只在旧安装命令后追加 `--enable-web-updates`。
+执行前从可信发布审批记录核对脚本及 root 的固定摘要，并确认 [在线状态文件](https://xinian-dada.github.io/NodeLite/updates/status.json)
+中的对应 timestamp 尚未过期。过期时先不要把网页更新当作可用；过期签名会使 updater 拒绝新更新。
+该命令已固定到 `v3.1.0-rc.1` 和 GitHub Pages 源，不要改用 `latest`，也不要只在旧安装命令后追加 `--enable-web-updates`。
 如果只启用本地签名升级，把脚本中的 `--enable-web-updates` 改为 `--enable-signed-updates`。
 维护者组包步骤见 [发布工具说明](https://github.com/XiNian-dada/NodeLite/blob/main/tools/nodelite_release/README.md)；
 更新器的实现和恢复接口见 [nodelite-updater](https://github.com/XiNian-dada/NodeLite/blob/main/nodelite-updater/README.md)。

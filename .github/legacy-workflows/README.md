@@ -1,1 +1,1 @@
-These workflows preserve the former GitHub configuration for reference and fail-closed attestation tests. Forgejo executes only .forgejo/workflows/*.yml. Do not restore both workflow directories on Forgejo.
+These archived workflows preserve the former GitHub CI and release configuration for reference and fail-closed tests. Active GitHub-only workflows live in .github/workflows/. Forgejo 15 uses .forgejo/workflows/ when that directory exists; do not move GitHub signing secrets or Pages deployment into Forgejo.

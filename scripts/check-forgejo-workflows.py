@@ -11,7 +11,9 @@ root = Path(__file__).resolve().parent.parent
 workflows = root / ".forgejo/workflows"
 expected = {"ci.yml", "coverage.yml", "release.yml", "pages.yml", "macos.yml", "sync-github.yml"}
 assert {p.name for p in workflows.glob("*.yml")} == expected
-assert not list((root / ".github/workflows").glob("*.yml")), "legacy workflows would run twice"
+github_workflows = root / ".github/workflows"
+expected_github = {"pages.yml", "release.yml"}
+assert {p.name for p in github_workflows.glob("*.yml")} == expected_github, "unexpected active GitHub workflow set"
 
 for path in sorted(workflows.glob("*.yml")):
     data = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
@@ -64,7 +66,31 @@ assert "cargo-zigbuild --version 0.24.1 --locked" in release
 pages = (workflows / "pages.yml").read_text()
 assert "NODELITE_ONLINE_PRIVATE_KEY" not in pages and "schedule:" not in pages
 assert "deploy-pages" not in pages and 'test ! -d "$RUNNER_TEMP/nodelite-site/updates"' in pages
-print("Forgejo workflow dependencies, pinned Actions, shell syntax and publishing boundaries passed")
+
+github_pages_path = github_workflows / "pages.yml"
+github_pages = yaml.load(github_pages_path.read_text(), Loader=yaml.BaseLoader)
+assert set(github_pages["on"]) == {"push", "workflow_dispatch", "schedule"}
+assert github_pages["on"]["push"]["branches"] == ["main"]
+assert "nodelite-update-snapshot" in github_pages_path.read_text()
+assert "nodelite-update-timestamp" in github_pages_path.read_text()
+assert "actions/deploy-pages@" in github_pages_path.read_text()
+
+github_release_path = github_workflows / "release.yml"
+github_release = yaml.load(github_release_path.read_text(), Loader=yaml.BaseLoader)
+assert set(github_release["on"]) == {"workflow_dispatch"}
+assert set(github_release["on"]["workflow_dispatch"]["inputs"]) == {"tag", "confirm_public_release"}
+assert 'if [ "$SOURCE_REF" != "refs/tags/$RELEASE_TAG" ]' in github_release_path.read_text()
+assert github_release_path.read_text().index("CONFIRM_PUBLIC_RELEASE") < github_release_path.read_text().index("- name: Check out repository")
+for path in sorted(github_workflows.glob("*.yml")):
+    data = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+    for job_id, job in data["jobs"].items():
+        for step in job["steps"]:
+            script = step.get("run")
+            if script:
+                script = re.sub(r"\$\{\{.*?\}\}", "placeholder", script)
+                result = subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True)
+                assert result.returncode == 0, (path, job_id, step.get("name"), result.stderr)
+print("Forgejo and GitHub workflow dependencies, pinned Actions, shell syntax and publishing boundaries passed")
 
 ci = yaml.load((workflows / "ci.yml").read_text(), Loader=yaml.BaseLoader)
 release_jobs = yaml.load(release, Loader=yaml.BaseLoader)["jobs"]

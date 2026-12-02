@@ -5,10 +5,10 @@ nav_order: 8
 
 # GitHub 托管 Agent 更新
 
-**不需要另外租服务器或配置域名。** GitHub Releases 保存发布产物，现有
-[GitHub Pages 文档站](https://xinian-dada.github.io/NodeLite/)同时提供静态签名更新文件。
-官方更新源已上线，目前提供 `v3.1.0-rc.1` 的 `testing` 通道，支持 x86_64 和 ARM64 Linux。
-正式版 `stable` 通道将在正式发布时另行启用。
+**不需要另外租服务器或配置域名。** GitHub Releases 保存公开发布产物，
+[GitHub Pages](https://xinian-dada.github.io/NodeLite/)提供静态签名更新文件。签名索引目前只配置
+`v3.1.0-rc.1` 的 x86_64 和 ARM64 Linux `testing` 通道，尚无 `stable` scope。
+必须同时检查 timestamp 是否未过期；HTTP 200 只表示文件可达，不代表更新会被 Agent 接受。
 
 <a id="已升级-agent一次启用网页更新"></a>
 
@@ -41,6 +41,7 @@ nav_order: 8
 
 首次根的 SHA256：`d8d6ef8fdfda507c07164bcd7ee570ac2d8101dd001a62fd4da97dd2c5fb0681`。
 首次安装应从可信的发布审批记录核对这些固定摘要；下载站自身的摘要不能单独建立信任。
+执行前还应检查状态文件中对应 timestamp 的 `expires`；过期时先等待 Pages 续签和部署成功，不要将 HTTP 200 当作有效更新源。
 启用后进入网页的**节点详情 → 设置 → Agent 升级**，检查本地升级渠道和未启用的原因，再触发后续更新。
 当前最新版本仍为 `3.1.0-rc.1`，已安装相同版本时显示最新是正常结果。
 
@@ -59,7 +60,8 @@ root 为 2-of-3、targets 为 2-of-2，角色和 key ID 均分离；当前尚未
 
 现有脚本已列在 [更新源入口](https://xinian-dada.github.io/NodeLite/updates/)，
 [在线状态文件](https://xinian-dada.github.io/NodeLite/updates/status.json)列出版本和签名有效期。
-RC 使用 `testing`；本机固定通道。`stable` 尚未启用，正式发布时另行配置。
+每次更新前确认对应架构/channel 的 timestamp 未过期、目标版本正确；RC 使用 `testing`，Agent 本机固定通道。
+`stable` 尚未配置。
 macOS、容器和其他不满足签名条件的节点继续[手动升级](upgrades.md)。
 
 ## 托管方式
@@ -192,15 +194,21 @@ gh release upload v3.1.0-rc.1 /发布目录/nodelite-web-enrollment.tar.gz \
 
 ### 5. 激活并验证
 
-Settings → Pages 的 Source 使用 **GitHub Actions**，保留原域名和路径。
-准备齐全后，把仓库变量 `NODELITE_GITHUB_UPDATES` 设置为 `enabled`，手动运行
-“Documentation and signed Agent updates”。仅首次启用新范围时勾选 `initialize`。
-后续保持关闭；不能把初始化当作丢失状态的恢复办法。
+Settings → Pages 的 Source 使用 **GitHub Actions**，保留原域名和路径。GitHub 专属工作流为
+`.github/workflows/pages.yml`；Forgejo 仍只运行 `.forgejo/workflows/` 中的流程。
+仓库变量 `NODELITE_GITHUB_UPDATES` 应保持为 `enabled`。首次恢复时，在 GitHub Actions 选择
+“Documentation and signed Agent updates”，以 `main` 手动运行并保持 `initialize` 关闭；状态分支
+和在线 Environment 密钥已存在，不能初始化新信任状态代替续签。
 
 检查工作流成功、原文档首页正常、`updates/status.json` 的版本/有效期、根指纹和启用脚本。
 再让测试节点完成首次迁移与网页更新，确认后向用户宣布可用。
 
 ## 后续发布、续签和恢复
+
+签名 Pages 工作流现位于 GitHub 活动目录 `.github/workflows/pages.yml`，每六小时续期
+online `snapshot` 和 `timestamp`，并在 `main` push 或手动触发时构建、部署文档与更新站点。恢复
+流程只续签已有状态，不改变 root/targets 信任、不为新版本授权 targets。工作流部署成功后仍须
+检查首页、状态文件的到期时间、根摘要和入口脚本；实际签名 Agent 主机更新前还应完成节点侧验证。
 
 新版本仍由两位发布审批人签署 targets，递增 metadata version 和 release sequence，
 保持 rollback floor 不下降。审批合并到 `main` 后，工作流获取对应 `v<version>` Release

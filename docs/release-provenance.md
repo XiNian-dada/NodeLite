@@ -5,12 +5,14 @@ parent: 技术说明
 
 # 发布来源验证
 
-新版 release workflow 在发布前为二进制、安装器、安装器模块、SBOM 和 SHA256SUMS.txt
-生成 GitHub artifact attestation。失败会阻止发布。Release 同时包含离线证明包
+GitHub 专属 release workflow 从镜像 tag 构建；发布前为二进制、安装器、安装器模块、SBOM 和 SHA256SUMS.txt
+生成 GitHub artifact attestation。失败会阻止创建草稿。Release 草稿同时包含离线证明包
 `provenance.intoto.jsonl`；它是签名证明的传输副本，无需信任其下载位置。证明包在摘要清单之后生成，由其签名验真，避免清单与证明循环依赖。
 
-手动发布也必须从目标 tag 运行：`gh workflow run release.yml --ref "$TAG" -f tag="$TAG"`。
-workflow ref 与输入 tag 不一致会在构建前拒绝，保证证明中的 source ref 对应实际发布 tag。
+在目标 tag ref 上手动运行 `Release` workflow，并填写完全相同的 `tag`、勾选
+`confirm_public_release`。例如：`gh workflow run release.yml --ref "$TAG" -f tag="$TAG" -f confirm_public_release=true`。
+ref 与输入 tag 不一致，或未确认公开发布，都会在构建前拒绝。工作流只创建草稿，不会自动公开；
+审核来源、资产、清单和 attestation 后，再由维护者在 GitHub 发布。私有 Forgejo RC 不得发布。
 
 SHA-256 只验证下载内容与清单一致。攻击者同时替换资产和同源清单时，仅检查 SHA-256
 无法识别替换。Attestation 把摘要绑定到 GitHub Actions 的签发身份、仓库、workflow 和 tag。
