@@ -9,7 +9,7 @@ jobs:
     container:
       image: nodelite-ci:20261113-v2
     steps:
-    - name: Fetch exact workflow source archive
+    - name: Fetch exact source archive
       env:
         FORGEJO_TOKEN: ${{ forgejo.token }}
         SOURCE_SERVER: ${{ forgejo.server_url }}

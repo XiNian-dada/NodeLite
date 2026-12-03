@@ -9,7 +9,7 @@ import yaml
 
 root = Path(__file__).resolve().parent.parent
 workflows = root / ".forgejo/workflows"
-expected = {"ci.yml", "coverage.yml", "release.yml", "pages.yml", "macos.yml", "sync-github.yml"}
+expected = {"ci.yml", "coverage.yml", "release.yml", "pages.yml", "macos.yml", "sync-github.yml", "diagnose-forgejo-fetch.yml"}
 assert {p.name for p in workflows.glob("*.yml")} == expected
 github_workflows = root / ".github/workflows"
 expected_github = {"pages.yml", "release.yml"}
