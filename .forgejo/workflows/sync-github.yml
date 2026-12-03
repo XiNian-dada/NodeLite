@@ -38,7 +38,6 @@ jobs:
         SOURCE_REPOSITORY: ${{ forgejo.repository }}
         SOURCE_REF: ${{ forgejo.ref }}
         SOURCE_COMMIT: ${{ forgejo.sha }}
-        ARCHIVE_PROXY: ${{ vars.SOURCE_ARCHIVE_PROXY }}
         GH_SYNC_TOKEN: ${{ secrets.GH_SYNC_TOKEN }}
         GH_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
       run: bash scripts/ci/sync-github-mirror.sh
