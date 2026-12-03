@@ -16,8 +16,9 @@ fi
 TARGET_REPOSITORY="${TARGET_REPOSITORY:-$SOURCE_REPOSITORY}"
 TARGET_URL="${TARGET_REMOTE_URL:-https://github.com/${TARGET_REPOSITORY}.git}"
 SOURCE_URL="${SOURCE_REMOTE_URL:-${SOURCE_SERVER%/}/${SOURCE_REPOSITORY}.git}"
-FETCH_TIMEOUT_SECONDS="${FETCH_TIMEOUT_SECONDS:-300}"
-PUSH_TIMEOUT_SECONDS="${PUSH_TIMEOUT_SECONDS:-300}"
+FETCH_TIMEOUT_SECONDS="${FETCH_TIMEOUT_SECONDS:-180}"
+PUSH_TIMEOUT_SECONDS="${PUSH_TIMEOUT_SECONDS:-180}"
+TARGET_PROXY_URL="${TARGET_PROXY:-${OUTBOUND_PROXY:-}}"
 
 validate_timeout() {
   local name="$1"
@@ -84,19 +85,57 @@ run_with_timeout() {
   return "$rc"
 }
 
-# Forgejo is on the Runner's direct-access path; sending smart-HTTP pack transfers
-# through SOURCE_ARCHIVE_PROXY stalls at ~6-10 KiB/s on the SOCKS proxy.
+# Abort stalled TCP streams (~3-18 KiB/s observed on akyuu.leeinx.com) early and
+# alternate between direct and OUTBOUND_PROXY routes on retry.
+run_source_git_once() {
+  local mode="$1"
+  shift
+  if [ "$mode" = "direct" ]; then
+    run_with_timeout "$FETCH_TIMEOUT_SECONDS" "Forgejo git $1 (direct)" \
+      env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY \
+          -u http_proxy -u https_proxy -u all_proxy \
+          GIT_ASKPASS="$SOURCE_ASKPASS" GIT_TERMINAL_PROMPT=0 \
+          git -c http.proxy= -c http.noProxy='*' \
+              -c http.lowSpeedLimit=8192 -c http.lowSpeedTime=30 \
+              -C "$WORK_DIR/repo.git" "$@"
+  else
+    run_with_timeout "$FETCH_TIMEOUT_SECONDS" "Forgejo git $1 (proxy)" \
+      env -u NO_PROXY -u no_proxy \
+          GIT_ASKPASS="$SOURCE_ASKPASS" GIT_TERMINAL_PROMPT=0 \
+          git -c "http.proxy=${OUTBOUND_PROXY}" -c http.noProxy= \
+              -c http.lowSpeedLimit=8192 -c http.lowSpeedTime=30 \
+              -C "$WORK_DIR/repo.git" "$@"
+  fi
+}
+
 run_source_git() {
-  run_with_timeout "$FETCH_TIMEOUT_SECONDS" "Forgejo git $1" \
-    env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY \
-        -u http_proxy -u https_proxy -u all_proxy \
-        GIT_ASKPASS="$SOURCE_ASKPASS" GIT_TERMINAL_PROMPT=0 \
-        git -c http.proxy= -c http.noProxy='*' -C "$WORK_DIR/repo.git" "$@"
+  local modes=("direct")
+  if [ -n "${OUTBOUND_PROXY:-}" ]; then
+    modes+=("proxy" "direct")
+  else
+    modes+=("direct")
+  fi
+
+  local attempt=0
+  local rc=1
+  local mode
+  for mode in "${modes[@]}"; do
+    attempt=$((attempt + 1))
+    if run_source_git_once "$mode" "$@"; then
+      return 0
+    else
+      rc=$?
+    fi
+    if [ "$attempt" -lt "${#modes[@]}" ]; then
+      echo "Forgejo git $1 ($mode) failed with exit $rc; retrying..." >&2
+    fi
+  done
+  return "$rc"
 }
 
 TARGET_GIT_ARGS=()
-if [ -n "${TARGET_PROXY:-}" ]; then
-  TARGET_GIT_ARGS=(-c "http.proxy=${TARGET_PROXY}")
+if [ -n "$TARGET_PROXY_URL" ]; then
+  TARGET_GIT_ARGS=(-c "http.proxy=${TARGET_PROXY_URL}")
 fi
 
 run_target_git() {
@@ -105,14 +144,31 @@ run_target_git() {
         git ${TARGET_GIT_ARGS[@]+"${TARGET_GIT_ARGS[@]}"} -C "$WORK_DIR/repo.git" "$@"
 }
 
+# Pre-seed existing history from GitHub via OUTBOUND_PROXY (~8s) so Forgejo only
+# needs to transfer the incremental commit delta rather than the full 37 MiB pack.
+preseed_target_history() {
+  echo "Pre-seeding base objects from target remote..."
+  if ! run_target_git fetch --no-tags "$TARGET_URL" "refs/heads/main:refs/target-cache/main"; then
+    echo "Target pre-seed unavailable; continuing with full Forgejo fetch" >&2
+  fi
+}
+
+clear_target_cache() {
+  git -C "$WORK_DIR/repo.git" update-ref -d refs/target-cache/main 2>/dev/null || true
+}
+
 case "$SOURCE_REF" in
   refs/heads/main)
+    preseed_target_history
     echo "Fetching refs/heads/main from Forgejo..."
     run_source_git fetch --no-tags --progress "$SOURCE_URL" "refs/heads/main:refs/heads/main"
+    clear_target_cache
     FETCHED_SHA="$(git -C "$WORK_DIR/repo.git" rev-parse refs/heads/main)"
     if [ "$FETCHED_SHA" != "$SOURCE_COMMIT" ]; then
       echo "Fetched main ($FETCHED_SHA) differs from workflow commit ($SOURCE_COMMIT); pushing exact $SOURCE_COMMIT instead"
-      run_source_git fetch --no-tags --progress "$SOURCE_URL" "$SOURCE_COMMIT"
+      if ! git -C "$WORK_DIR/repo.git" cat-file -e "${SOURCE_COMMIT}^{commit}" 2>/dev/null; then
+        run_source_git fetch --no-tags --progress "$SOURCE_URL" "$SOURCE_COMMIT"
+      fi
       PUSH_SPEC="$SOURCE_COMMIT:refs/heads/main"
     else
       PUSH_SPEC="refs/heads/main:refs/heads/main"
@@ -121,8 +177,10 @@ case "$SOURCE_REF" in
     run_target_git push "$TARGET_URL" "$PUSH_SPEC"
     ;;
   refs/tags/*)
+    preseed_target_history
     echo "Fetching $SOURCE_REF from Forgejo..."
     run_source_git fetch --no-tags --progress "$SOURCE_URL" "$SOURCE_REF:$SOURCE_REF"
+    clear_target_cache
     echo "Pushing $SOURCE_REF (non-pruning) to target remote..."
     run_target_git push "$TARGET_URL" "$SOURCE_REF:$SOURCE_REF"
     ;;
