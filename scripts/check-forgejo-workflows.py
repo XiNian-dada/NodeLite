@@ -67,6 +67,19 @@ pages = (workflows / "pages.yml").read_text()
 assert "NODELITE_ONLINE_PRIVATE_KEY" not in pages and "schedule:" not in pages
 assert "deploy-pages" not in pages and 'test ! -d "$RUNNER_TEMP/nodelite-site/updates"' in pages
 
+sync_wf = yaml.load((workflows / "sync-github.yml").read_text(), Loader=yaml.BaseLoader)
+sync_step = next(
+    step for step in sync_wf["jobs"]["sync-github"]["steps"]
+    if step.get("name") == "Push ref without pruning remote branches or tags"
+)
+assert "ARCHIVE_PROXY" not in sync_step.get("env", {}), "sync step must not force Forgejo fetch via ARCHIVE_PROXY"
+assert sync_step.get("env", {}).get("OUTBOUND_PROXY") == "${{ vars.SOURCE_ARCHIVE_PROXY }}"
+sync_script = (root / "scripts/ci/sync-github-mirror.sh").read_text()
+assert "-c http.proxy= -c http.noProxy='*'" in sync_script
+assert "http.lowSpeedLimit=" in sync_script
+assert "preseed_target_history" in sync_script
+assert "SOURCE_GIT_ARGS" not in sync_script
+
 github_pages_path = github_workflows / "pages.yml"
 github_pages = yaml.load(github_pages_path.read_text(), Loader=yaml.BaseLoader)
 assert set(github_pages["on"]) == {"push", "workflow_dispatch", "schedule"}

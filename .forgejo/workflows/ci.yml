@@ -128,6 +128,9 @@ jobs:
         scripts/server-web-update.sh scripts/merge-release-checksums.sh scripts/test-install-server-summary.sh scripts/test-install-server-modules.sh
         scripts/test-install-server-config.sh scripts/test-server-web-update.sh scripts/test-release-checksums.sh
         scripts/check-demo-credentials.sh scripts/check-actions-pinned.sh
+        scripts/ci/sync-github-mirror.sh scripts/test-sync-github-mirror.sh
+    - name: Test GitHub sync mirror script
+      run: sh scripts/test-sync-github-mirror.sh
     - name: Test installer summaries
       run: sh scripts/test-install-server-summary.sh
     - name: Test server config templates
