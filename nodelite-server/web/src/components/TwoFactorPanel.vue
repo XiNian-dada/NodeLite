@@ -163,7 +163,7 @@ async function disable(): Promise<void> {
           data-test="copy-totp-secret"
           @click="copySecret"
         >
-          {{ copiedSecret ? t('settings.install.copied') : t('settings.install.copy') }}
+          {{ copiedSecret ? t('common.copied') : t('common.copy') }}
         </button>
       </div>
       <form data-test="enable-2fa-form" @submit.prevent="enable">

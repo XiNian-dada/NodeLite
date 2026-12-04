@@ -20,7 +20,7 @@ const FAKE_DICT = {
     'alerts.inspection.delivery': 'Delivery channels',
     'alerts.channel.configure': 'Configure',
     'alerts.modal.done': 'Done',
-    'agent_update.cancel': 'Cancel',
+    'alerts.modal.cancel': 'Cancel',
   },
   'zh-CN': {},
 };

@@ -21,8 +21,8 @@ const FAKE_DICT = {
     'alerts.channel.status_configured': 'Configured',
     'alerts.channel.status_not_configured': 'Not configured',
     'alerts.modal.done': 'Done',
+    'alerts.modal.cancel': 'Cancel',
     'alerts.details': 'Details',
-    'agent_update.cancel': 'Cancel',
   },
   'zh-CN': {},
 };

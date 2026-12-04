@@ -5,7 +5,7 @@ import { useNodesStore } from '@/stores/nodes';
 import type { NodeListItem } from '@/api';
 
 const nodesStore = useNodesStore();
-const { locale } = useI18n();
+const { t } = useI18n();
 
 type Tone = 'muted' | 'green' | 'yellow' | 'orange' | 'red';
 
@@ -31,9 +31,7 @@ const totalNodes = computed(() => sortedNodes.value.length);
 const rows = computed(() => sortedNodes.value.slice(0, 10).map(toMatrixRow));
 const overflowCount = computed(() => Math.max(0, totalNodes.value - rows.value.length));
 const overflowText = computed(() =>
-  locale.value.startsWith('zh')
-    ? `显示前 ${rows.value.length} / ${totalNodes.value} 个节点`
-    : `Showing ${rows.value.length} of ${totalNodes.value} nodes`,
+  t('index.matrix.showing_overflow', { shown: rows.value.length, total: totalNodes.value }),
 );
 
 function labelFor(node: NodeListItem): string {

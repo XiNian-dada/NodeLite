@@ -13,6 +13,11 @@ const FAKE_DICT = {
     'node.logs.level_info': 'Info',
     'node.logs.level_warn': 'Warn',
     'node.logs.level_error': 'Error',
+    'node.logs.search_placeholder': 'Filter log messages…',
+    'node.logs.search_aria': 'Filter log messages',
+    'node.logs.level_filter': 'Log level',
+    'node.logs.no_match': 'No log entries match the current filter.',
+    'common.all': 'All',
   },
   'zh-CN': { 'node.logs.empty': '暂无日志。' },
 };

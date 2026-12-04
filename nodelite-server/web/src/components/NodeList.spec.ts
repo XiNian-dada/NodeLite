@@ -31,6 +31,11 @@ const FAKE_DICT = {
     'common.online': 'Online',
     'common.offline': 'Offline',
     'common.latency_warn': 'High latency',
+    'common.all': 'All',
+    'index.nodes.search_placeholder': 'Search nodes by name, ID, location, or tag…',
+    'index.nodes.status_filter': 'Status filter',
+    'index.nodes.no_match': 'No nodes match the current filter.',
+    'index.nodes.reset_filter': 'Reset',
   },
   'zh-CN': {
     'common.waiting_for_data': '等待数据…',

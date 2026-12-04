@@ -145,7 +145,7 @@ watch(
               data-test="webhook-modal-cancel-btn"
               @click="cancelModal"
             >
-              {{ t('agent_update.cancel') }}
+              {{ t('alerts.modal.cancel') }}
             </button>
             <button
               type="button"

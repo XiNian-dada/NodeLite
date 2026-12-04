@@ -15,7 +15,7 @@ import { messageFromError } from '@/lib/apiError';
 import { draftToPayload, emptyAlertsConfig, viewToDraft } from '@/lib/alertsDraft';
 import { useAlertsStore } from '@/stores/alerts';
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const store = useAlertsStore();
 
 // The reactive draft is the single source of truth (no DOM-as-state). Seeded
@@ -41,7 +41,6 @@ function seedDraft(): void {
 }
 
 const dirty = computed(() => draftReady.value && JSON.stringify(draft) !== seededSnapshot.value);
-const isZh = computed(() => locale.value.startsWith('zh'));
 
 function isDraftDirty(): boolean {
   return dirty.value;
@@ -61,10 +60,7 @@ function onBeforeUnload(event: BeforeUnloadEvent): void {
 
 onBeforeRouteLeave(() => {
   if (!dirty.value) return true;
-  const prompt = isZh.value
-    ? '告警配置有未保存的更改，确定要离开吗？'
-    : 'You have unsaved alert changes. Leave without saving?';
-  return window.confirm(prompt);
+  return window.confirm(t('alerts.leave_confirm'));
 });
 
 seedDraft();
@@ -210,7 +206,7 @@ async function save(): Promise<void> {
             <PreviewCard :preview="store.preview" />
             <article class="save-bar panel" data-test="alerts-save-bar">
               <p v-if="dirty" class="save-bar__dirty" data-test="alerts-dirty-badge">
-                {{ isZh ? '有未保存的更改' : 'Unsaved changes' }}
+                {{ t('alerts.unsaved_changes') }}
               </p>
               <div class="save-bar__actions">
                 <button
@@ -230,7 +226,7 @@ async function save(): Promise<void> {
                   data-test="alerts-reset"
                   @click="resetDraft"
                 >
-                  {{ isZh ? '放弃更改' : 'Discard changes' }}
+                  {{ t('alerts.discard_changes') }}
                 </button>
                 <SettingsMessage
                   v-if="store.error"

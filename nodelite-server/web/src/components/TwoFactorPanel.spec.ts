@@ -41,6 +41,8 @@ const FAKE_DICT = {
     'settings.security.action_failed': 'Failed: {error}',
     'settings.password.current': 'Current password',
     'settings.security.verification_code': 'code',
+    'common.copy': 'Copy',
+    'common.copied': 'Copied',
   },
   'zh-CN': {},
 };
@@ -90,6 +92,7 @@ describe('TwoFactorPanel', () => {
     await wrapper.find('[data-test="start-2fa"]').trigger('click');
     await flushPromises();
     expect(wrapper.find('[data-test="totp-secret"]').text()).toBe('SECRET123');
+    expect(wrapper.find('[data-test="copy-totp-secret"]').text()).toBe('Copy');
     expect(wrapper.find('[data-test="totp-qr"]').html()).toContain('<svg');
     expect(wrapper.find('[data-test="enable-2fa-form"]').exists()).toBe(true);
   });

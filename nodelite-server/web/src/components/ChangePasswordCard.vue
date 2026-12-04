@@ -116,7 +116,7 @@ async function submit(): Promise<void> {
           data-test="password-copy"
           @click="copyNewPassword"
         >
-          {{ copiedNew ? t('settings.install.copied') : t('settings.install.copy') }}
+          {{ copiedNew ? t('common.copied') : t('common.copy') }}
         </button>
         <button type="submit" class="btn btn--primary" :disabled="busy || leaving" data-test="password-submit">
           {{ t('settings.password.submit') }}

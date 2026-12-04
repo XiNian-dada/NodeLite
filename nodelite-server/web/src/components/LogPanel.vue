@@ -9,8 +9,6 @@ const { t, locale } = useI18n();
 const levelFilter = ref<'all' | LogLevel>('all');
 const query = ref('');
 
-const isZh = computed(() => locale.value.startsWith('zh'));
-
 function levelLabelKey(level: LogLevel): string {
   if (level === 'warn') return 'node.logs.level_warn';
   if (level === 'error') return 'node.logs.level_error';
@@ -51,11 +49,11 @@ const filteredRows = computed(() => {
         v-model="query"
         type="search"
         class="log-search"
-        :placeholder="isZh ? '搜索日志内容…' : 'Filter log messages…'"
-        :aria-label="isZh ? '搜索日志内容' : 'Filter log messages'"
+        :placeholder="t('node.logs.search_placeholder')"
+        :aria-label="t('node.logs.search_aria')"
         data-test="log-search-input"
       />
-      <div class="log-levels" role="group" :aria-label="isZh ? '日志级别' : 'Log level'">
+      <div class="log-levels" role="group" :aria-label="t('node.logs.level_filter')">
         <button
           v-for="lvl in (['all', 'info', 'warn', 'error'] as const)"
           :key="lvl"
@@ -66,7 +64,7 @@ const filteredRows = computed(() => {
           :data-test="`log-level-${lvl}`"
           @click="levelFilter = lvl"
         >
-          {{ lvl === 'all' ? (isZh ? '全部' : 'All') : t(levelLabelKey(lvl)) }}
+          {{ lvl === 'all' ? t('common.all') : t(levelLabelKey(lvl)) }}
         </button>
       </div>
     </div>
@@ -81,7 +79,7 @@ const filteredRows = computed(() => {
       {{ t('node.logs.empty') }}
     </p>
     <p v-else-if="filteredRows.length === 0" class="placeholder" data-test="log-no-match">
-      {{ isZh ? '没有匹配的日志条目。' : 'No log entries match the current filter.' }}
+      {{ t('node.logs.no_match') }}
     </p>
     <article
       v-for="row in filteredRows"

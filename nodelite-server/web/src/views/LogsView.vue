@@ -14,7 +14,6 @@ const statusFilter = ref<'all' | 'success' | 'failure'>('all');
 const searchQuery = ref('');
 const { t } = useI18n();
 const { currentLocale } = useLanguage();
-const isZh = computed(() => currentLocale.value.startsWith('zh'));
 
 const formattedAuditLogs = computed(() => {
   return auditLogs.value.map((entry) => ({
@@ -95,12 +94,12 @@ onMounted(() => {
             v-model="searchQuery"
             type="search"
             class="logs-search"
-            :placeholder="isZh ? '搜索事件、用户、IP 或地区…' : 'Search events, user, IP, or location…'"
-            :aria-label="isZh ? '搜索审计日志' : 'Search audit logs'"
+            :placeholder="t('audit.search_placeholder')"
+            :aria-label="t('audit.search_aria')"
             data-test="logs-search-input"
           />
           <div class="logs-toolbar-actions">
-            <div class="logs-filter-group" role="group" :aria-label="isZh ? '状态筛选' : 'Status filter'">
+            <div class="logs-filter-group" role="group" :aria-label="t('audit.status_filter')">
               <button
                 v-for="opt in (['all', 'success', 'failure'] as const)"
                 :key="opt"
@@ -113,9 +112,7 @@ onMounted(() => {
               >
                 {{
                   opt === 'all'
-                    ? isZh
-                      ? '全部'
-                      : 'All'
+                    ? t('common.all')
                     : opt === 'success'
                       ? t('audit.status.success')
                       : t('audit.status.failure')
@@ -129,7 +126,7 @@ onMounted(() => {
               data-test="logs-refresh"
               @click="loadAuditLogs"
             >
-              {{ isZh ? '刷新' : 'Refresh' }}
+              {{ t('common.refresh') }}
             </button>
           </div>
         </div>
@@ -144,7 +141,7 @@ onMounted(() => {
             {{ t('audit.empty') }}
           </div>
           <div v-else-if="filteredAuditLogs.length === 0" class="logs-empty" data-test="logs-no-match">
-            {{ isZh ? '没有匹配的审计日志。' : 'No audit entries match the current filter.' }}
+            {{ t('audit.no_match') }}
           </div>
           <div v-else class="logs-table-wrap">
             <table class="logs-table">

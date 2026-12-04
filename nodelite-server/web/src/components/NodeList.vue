@@ -11,7 +11,7 @@ import type { NodeListItem } from '@/api';
 import { useNodesStore } from '@/stores/nodes';
 import NodeCard from './NodeCard.vue';
 
-const { locale } = useI18n();
+const { t } = useI18n();
 const nodesStore = useNodesStore();
 const searchQuery = ref('');
 const statusFilter = ref<'all' | 'online' | 'latency' | 'offline'>('all');
@@ -54,14 +54,9 @@ const filteredNodes = computed(() => {
   });
 });
 
-const isZh = computed(() => locale.value.startsWith('zh'));
-const searchPlaceholder = computed(() =>
-  isZh.value ? '搜索节点名称、ID、地区或标签…' : 'Search nodes by name, ID, location, or tag…',
-);
-const noMatchesText = computed(() =>
-  isZh.value ? '没有符合筛选条件的节点。' : 'No nodes match the current filter.',
-);
-const resetFilterLabel = computed(() => (isZh.value ? '重置筛选' : 'Reset'));
+const searchPlaceholder = computed(() => t('index.nodes.search_placeholder'));
+const noMatchesText = computed(() => t('index.nodes.no_match'));
+const resetFilterLabel = computed(() => t('index.nodes.reset_filter'));
 
 const columns = computed(() => gridColumnCount(listWidth.value, viewportWidth.value));
 const virtualWindow = computed(() =>
@@ -132,7 +127,7 @@ onUnmounted(() => {
         :aria-label="searchPlaceholder"
         data-test="node-search-input"
       />
-      <div class="node-filter-group" role="group" :aria-label="isZh ? '状态筛选' : 'Status filter'">
+      <div class="node-filter-group" role="group" :aria-label="t('index.nodes.status_filter')">
         <button
           v-for="option in (['all', 'online', 'latency', 'offline'] as const)"
           :key="option"
@@ -145,14 +140,12 @@ onUnmounted(() => {
         >
           {{
             option === 'all'
-              ? isZh
-                ? '全部'
-                : 'All'
+              ? t('common.all')
               : option === 'online'
-                ? $t('common.online')
+                ? t('common.online')
                 : option === 'latency'
-                  ? $t('common.latency_warn')
-                  : $t('common.offline')
+                  ? t('common.latency_warn')
+                  : t('common.offline')
           }}
         </button>
       </div>
