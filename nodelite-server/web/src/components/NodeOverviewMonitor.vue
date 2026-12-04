@@ -71,6 +71,7 @@ const model = computed(() =>
           type="button"
           class="preset-button"
           :class="{ active: activeKey === preset.key }"
+          :aria-pressed="activeKey === preset.key"
           :data-test="`preset-${preset.key}`"
           @click="emit('selectPreset', preset.key)"
         >

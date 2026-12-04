@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { mount, RouterLinkStub } from '@vue/test-utils';
 import { createApp, defineComponent, h } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { setupI18n, getI18n, __resetI18nForTest } from '@/i18n';
@@ -51,7 +51,10 @@ async function mountMatrix(nodes = [] as ReturnType<typeof makeNode>[]) {
   store.applyServerState(nodes, '2026-06-01T12:00:00Z');
 
   const wrapper = mount(NodeHealthMatrix, {
-    global: { plugins: [pinia, getI18n()] },
+    global: {
+      plugins: [pinia, getI18n()],
+      stubs: { RouterLink: RouterLinkStub },
+    },
   });
   await wrapper.vm.$nextTick();
   return wrapper;
@@ -112,6 +115,7 @@ describe('NodeHealthMatrix', () => {
 
     const rows = wrapper.findAll('[data-test="health-matrix-row"]');
     expect(rows).toHaveLength(10);
+    expect(wrapper.find('[data-test="health-matrix-overflow"]').text()).toContain('10 of 11');
     expect(rows.map((row) => row.find('.row-head').text())).toEqual([
       'Alpha',
       'Bravo',

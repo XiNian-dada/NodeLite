@@ -234,6 +234,9 @@ const modalConfig = computed(() => {
     <template #title>
       <!-- Hide header when showing not-found or generic error state -->
       <div v-if="!notFound && !loadError" class="node-title" data-test="node-detail-view">
+        <RouterLink to="/" class="node-back-link" data-test="node-back-link">
+          ← {{ $t('index.nav.overview') }}
+        </RouterLink>
         <h1 class="node-title__name">{{ title }}</h1>
         <span class="badge" :class="status" data-test="node-status-badge">
           {{ $t(statusLabelKey) }}
@@ -354,6 +357,18 @@ const modalConfig = computed(() => {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+}
+.node-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-decoration: none;
+  width: 100%;
+}
+.node-back-link:hover {
+  color: var(--text-primary);
 }
 .node-title__name {
   margin: 0;

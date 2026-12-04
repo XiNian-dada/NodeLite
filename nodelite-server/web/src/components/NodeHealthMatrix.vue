@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useNodesStore } from '@/stores/nodes';
 import type { NodeListItem } from '@/api';
 
 const nodesStore = useNodesStore();
+const { locale } = useI18n();
 
 type Tone = 'muted' | 'green' | 'yellow' | 'orange' | 'red';
 
@@ -22,11 +24,16 @@ interface MatrixRow {
 
 const PLACEHOLDER = '—';
 
-const rows = computed(() =>
-  [...nodesStore.nodes]
-    .sort((a, b) => labelFor(a).localeCompare(labelFor(b)))
-    .slice(0, 10)
-    .map(toMatrixRow),
+const sortedNodes = computed(() =>
+  [...nodesStore.nodes].sort((a, b) => labelFor(a).localeCompare(labelFor(b))),
+);
+const totalNodes = computed(() => sortedNodes.value.length);
+const rows = computed(() => sortedNodes.value.slice(0, 10).map(toMatrixRow));
+const overflowCount = computed(() => Math.max(0, totalNodes.value - rows.value.length));
+const overflowText = computed(() =>
+  locale.value.startsWith('zh')
+    ? `显示前 ${rows.value.length} / ${totalNodes.value} 个节点`
+    : `Showing ${rows.value.length} of ${totalNodes.value} nodes`,
 );
 
 function labelFor(node: NodeListItem): string {
@@ -117,7 +124,11 @@ function usageTone(value: number | null): Tone {
       </thead>
       <tbody>
         <tr v-for="row in rows" :key="row.id" data-test="health-matrix-row">
-          <td class="row-head">{{ row.label }}</td>
+          <td class="row-head">
+            <RouterLink :to="`/nodes/${encodeURIComponent(row.id)}`" class="row-link">
+              {{ row.label }}
+            </RouterLink>
+          </td>
           <td>
             <div class="matrix-cell" :class="row.loadTone" data-test="health-matrix-load">
               {{ row.loadText }}
@@ -142,6 +153,9 @@ function usageTone(value: number | null): Tone {
         </tr>
       </tbody>
     </table>
+    <p v-if="overflowCount > 0" class="matrix-overflow" data-test="health-matrix-overflow">
+      {{ overflowText }}
+    </p>
   </article>
 </template>
 
@@ -224,6 +238,20 @@ function usageTone(value: number | null): Tone {
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.row-link {
+  color: inherit;
+  text-decoration: none;
+}
+.row-link:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+.matrix-overflow {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-align: right;
 }
 .matrix-cell {
   min-width: 0;

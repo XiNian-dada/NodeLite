@@ -42,6 +42,7 @@ const { t, locale } = useI18n({
 });
 const draft = ref<TimeRange | null>(null);
 const contextHours = ref(6);
+const activeEdge = ref<'start' | 'end'>('end');
 watch(
   () => props.modelValue,
   () => {
@@ -119,6 +120,7 @@ function update(edge: 'start' | 'end', value: number): void {
         };
 }
 function move(edge: 'start' | 'end', event: Event): void {
+  activeEdge.value = edge;
   update(edge, Number((event.target as HTMLInputElement).value));
 }
 function commit(): void {
@@ -171,6 +173,9 @@ function live(): void {
           :aria-label="t(edge)"
           :aria-valuetext="describeTime(range[edge])"
           :data-test="`range-${edge}`"
+          :style="{ zIndex: activeEdge === edge ? 3 : 2 }"
+          @pointerdown="activeEdge = edge"
+          @focus="activeEdge = edge"
           @input="move(edge, $event)"
           @change="commit"
         />
