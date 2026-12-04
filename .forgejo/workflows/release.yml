@@ -83,9 +83,11 @@ jobs:
           exit 1
         fi
     - name: Set up Rust
+      env:
+        OUTBOUND_PROXY: ${{ vars.SOURCE_ARCHIVE_PROXY }}
       run: |
-        rustup default 1.93.1
-        rustup component add clippy rustfmt
+        bash scripts/ci/rustup-official.sh default 1.93.1
+        bash scripts/ci/rustup-official.sh component add clippy rustfmt
     - name: Cache Cargo dependencies and build outputs
       uses: https://data.forgejo.org/actions/cache@f4b3439a656ba812b8cb417d2d49f9c810103092
       with:
@@ -199,12 +201,14 @@ jobs:
           fuzz/target
         key: nodelite-release-build-linux-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
     - name: Install pinned musl cross toolchain
+      env:
+        OUTBOUND_PROXY: ${{ vars.SOURCE_ARCHIVE_PROXY }}
       run: |
         python3 -m venv "$RUNNER_TEMP/zig"
         "$RUNNER_TEMP/zig/bin/pip" install --only-binary=:all: ziglang==0.13.0
         printf '%s\n' "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
         cargo install cargo-zigbuild --version 0.24.1 --locked
-        rustup target add "${{ matrix.target }}"
+        bash scripts/ci/rustup-official.sh target add "${{ matrix.target }}"
     - name: Disable local linker overrides for CI cross build
       run: |
         if [ -f .cargo/config.toml ]; then

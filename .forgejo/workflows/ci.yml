@@ -82,9 +82,11 @@ jobs:
         name: web-dist
         path: nodelite-server/web/dist
     - name: Set up Rust
+      env:
+        OUTBOUND_PROXY: ${{ vars.SOURCE_ARCHIVE_PROXY }}
       run: |
-        rustup default 1.93.1
-        rustup component add clippy rustfmt
+        bash scripts/ci/rustup-official.sh default 1.93.1
+        bash scripts/ci/rustup-official.sh component add clippy rustfmt
     - name: Cache Cargo dependencies and build outputs
       uses: https://data.forgejo.org/actions/cache@f4b3439a656ba812b8cb417d2d49f9c810103092
       with:
@@ -128,7 +130,7 @@ jobs:
         scripts/server-web-update.sh scripts/merge-release-checksums.sh scripts/test-install-server-summary.sh scripts/test-install-server-modules.sh
         scripts/test-install-server-config.sh scripts/test-server-web-update.sh scripts/test-release-checksums.sh
         scripts/check-demo-credentials.sh scripts/check-actions-pinned.sh
-        scripts/ci/sync-github-mirror.sh scripts/test-sync-github-mirror.sh
+        scripts/ci/rustup-official.sh scripts/ci/sync-github-mirror.sh scripts/test-sync-github-mirror.sh
     - name: Test GitHub sync mirror script
       run: sh scripts/test-sync-github-mirror.sh
     - name: Test installer summaries
@@ -197,9 +199,11 @@ jobs:
         name: web-dist
         path: nodelite-server/web/dist
     - name: Set up Rust MSRV
+      env:
+        OUTBOUND_PROXY: ${{ vars.SOURCE_ARCHIVE_PROXY }}
       run: |
-        rustup toolchain install 1.89.0 --profile minimal
-        rustup default 1.89.0
+        bash scripts/ci/rustup-official.sh toolchain install 1.89.0 --profile minimal
+        bash scripts/ci/rustup-official.sh default 1.89.0
     - name: Cache Cargo dependencies and build outputs
       uses: https://data.forgejo.org/actions/cache@f4b3439a656ba812b8cb417d2d49f9c810103092
       with:
@@ -405,12 +409,14 @@ jobs:
           fuzz/target
         key: nodelite-cross-build-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
     - name: Install pinned musl cross toolchain
+      env:
+        OUTBOUND_PROXY: ${{ vars.SOURCE_ARCHIVE_PROXY }}
       run: |
         python3 -m venv "$RUNNER_TEMP/zig"
         "$RUNNER_TEMP/zig/bin/pip" install --only-binary=:all: ziglang==0.13.0
         printf '%s\n' "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
         cargo install cargo-zigbuild --version 0.24.1 --locked
-        rustup target add "${{ matrix.target }}"
+        bash scripts/ci/rustup-official.sh target add "${{ matrix.target }}"
     - name: Disable local linker overrides for CI cross build
       run: |
         if [ -f .cargo/config.toml ]; then

@@ -88,9 +88,11 @@ jobs:
         name: web-dist-coverage
         path: nodelite-server/web/dist
     - name: Set up Rust
+      env:
+        OUTBOUND_PROXY: ${{ vars.SOURCE_ARCHIVE_PROXY }}
       run: |
-        rustup default 1.93.1
-        rustup component add llvm-tools-preview
+        bash scripts/ci/rustup-official.sh default 1.93.1
+        bash scripts/ci/rustup-official.sh component add llvm-tools-preview
     - name: Cache Cargo dependencies and build outputs
       uses: https://data.forgejo.org/actions/cache@f4b3439a656ba812b8cb417d2d49f9c810103092
       with:
