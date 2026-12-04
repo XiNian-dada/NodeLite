@@ -81,4 +81,21 @@ describe('LogPanel', () => {
     expect(entries[0]!.find('.log-level').classes()).toContain('error');
     expect(entries[1]!.text()).toContain('first');
   });
+
+  it('filters entries by level and search query', async () => {
+    const wrapper = mountPanel({
+      entries: [
+        makeLogEntry({ level: 'info', message: 'heartbeat ok' }),
+        makeLogEntry({ level: 'error', message: 'disk io timeout' }),
+      ],
+      error: null,
+    });
+
+    await wrapper.find('[data-test="log-level-error"]').trigger('click');
+    expect(wrapper.findAll('[data-test="log-entry"]')).toHaveLength(1);
+    expect(wrapper.find('[data-test="log-entry"]').text()).toContain('disk io timeout');
+
+    await wrapper.find('[data-test="log-search-input"]').setValue('missing');
+    expect(wrapper.find('[data-test="log-no-match"]').exists()).toBe(true);
+  });
 });

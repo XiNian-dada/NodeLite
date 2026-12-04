@@ -10,8 +10,11 @@ import { fmtDateTime } from '@/lib/format';
 const auditLogs = ref<AuditLogEntry[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
+const statusFilter = ref<'all' | 'success' | 'failure'>('all');
+const searchQuery = ref('');
 const { t } = useI18n();
 const { currentLocale } = useLanguage();
+const isZh = computed(() => currentLocale.value.startsWith('zh'));
 
 const formattedAuditLogs = computed(() => {
   return auditLogs.value.map((entry) => ({
@@ -20,6 +23,19 @@ const formattedAuditLogs = computed(() => {
     eventLabel: formatEventType(entry.event_type, entry.details),
     statusClass: entry.success ? 'status-success' : 'status-failure',
   }));
+});
+
+const filteredAuditLogs = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase();
+  return formattedAuditLogs.value.filter((entry) => {
+    if (statusFilter.value === 'success' && !entry.success) return false;
+    if (statusFilter.value === 'failure' && entry.success) return false;
+    if (!q) return true;
+    const text = [entry.eventLabel, entry.user ?? '', entry.ip_address, getLocationString(entry.details)]
+      .join(' ')
+      .toLowerCase();
+    return text.includes(q);
+  });
 });
 
 function formatEventType(type: string, details: Record<string, unknown>): string {
@@ -74,7 +90,51 @@ onMounted(() => {
 
     <section class="logs-view" data-test="logs-view">
       <article class="logs-panel panel">
-        <div v-if="loading" class="logs-loading" data-test="logs-loading">
+        <div class="logs-toolbar" data-test="logs-toolbar">
+          <input
+            v-model="searchQuery"
+            type="search"
+            class="logs-search"
+            :placeholder="isZh ? '搜索事件、用户、IP 或地区…' : 'Search events, user, IP, or location…'"
+            :aria-label="isZh ? '搜索审计日志' : 'Search audit logs'"
+            data-test="logs-search-input"
+          />
+          <div class="logs-toolbar-actions">
+            <div class="logs-filter-group" role="group" :aria-label="isZh ? '状态筛选' : 'Status filter'">
+              <button
+                v-for="opt in (['all', 'success', 'failure'] as const)"
+                :key="opt"
+                type="button"
+                class="btn btn--sm logs-filter-btn"
+                :class="{ 'is-active': statusFilter === opt }"
+                :aria-pressed="statusFilter === opt"
+                :data-test="`logs-filter-${opt}`"
+                @click="statusFilter = opt"
+              >
+                {{
+                  opt === 'all'
+                    ? isZh
+                      ? '全部'
+                      : 'All'
+                    : opt === 'success'
+                      ? t('audit.status.success')
+                      : t('audit.status.failure')
+                }}
+              </button>
+            </div>
+            <button
+              type="button"
+              class="btn btn--sm"
+              :disabled="loading"
+              data-test="logs-refresh"
+              @click="loadAuditLogs"
+            >
+              {{ isZh ? '刷新' : 'Refresh' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="loading && auditLogs.length === 0" class="logs-loading" data-test="logs-loading">
           {{ t('audit.loading') }}
         </div>
         <div v-else-if="error" class="logs-error" data-test="logs-error">{{ error }}</div>
@@ -82,6 +142,9 @@ onMounted(() => {
         <div v-else class="logs-content">
           <div v-if="formattedAuditLogs.length === 0" class="logs-empty" data-test="logs-empty">
             {{ t('audit.empty') }}
+          </div>
+          <div v-else-if="filteredAuditLogs.length === 0" class="logs-empty" data-test="logs-no-match">
+            {{ isZh ? '没有匹配的审计日志。' : 'No audit entries match the current filter.' }}
           </div>
           <div v-else class="logs-table-wrap">
             <table class="logs-table">
@@ -96,7 +159,7 @@ onMounted(() => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="entry in formattedAuditLogs" :key="entry.id">
+                <tr v-for="entry in filteredAuditLogs" :key="entry.id">
                   <td class="logs-table__time">{{ entry.formattedTime }}</td>
                   <td class="logs-table__event">{{ entry.eventLabel }}</td>
                   <td class="logs-table__user">{{ entry.user || '—' }}</td>
@@ -129,6 +192,35 @@ onMounted(() => {
   border-radius: 12px;
   padding: 12px;
   box-shadow: var(--panel-shadow);
+}
+
+.logs-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.logs-search {
+  flex: 1 1 220px;
+  max-width: 360px;
+  min-width: 0;
+}
+
+.logs-toolbar-actions,
+.logs-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.logs-filter-btn.is-active {
+  background: var(--accent-blue-soft);
+  border-color: var(--accent-blue);
+  color: var(--text-primary);
 }
 
 .logs-loading,

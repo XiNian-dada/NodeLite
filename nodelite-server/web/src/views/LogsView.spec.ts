@@ -192,4 +192,42 @@ describe('LogsView', () => {
 
     expect(wrapper.find('[data-test="logs-error"]').text()).toBe('加载审计日志失败：boom');
   });
+
+  it('filters audit entries by status and supports manual refresh', async () => {
+    mockAuditLog.mockResolvedValue([
+      {
+        id: 1,
+        timestamp: '2026-07-06T15:13:05Z',
+        event_type: 'login_success',
+        user: 'xinian',
+        node_id: null,
+        ip_address: '1.2.3.4',
+        user_agent: null,
+        success: true,
+        details: {},
+      },
+      {
+        id: 2,
+        timestamp: '2026-07-06T15:14:05Z',
+        event_type: 'login_failure',
+        user: 'mallory',
+        node_id: null,
+        ip_address: '5.6.7.8',
+        user_agent: null,
+        success: false,
+        details: {},
+      },
+    ]);
+
+    const wrapper = await mountView();
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2);
+
+    await wrapper.find('[data-test="logs-filter-failure"]').trigger('click');
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1);
+    expect(wrapper.find('tbody').text()).toContain('mallory');
+
+    await wrapper.find('[data-test="logs-refresh"]').trigger('click');
+    await flushPromises();
+    expect(mockAuditLog).toHaveBeenCalledTimes(2);
+  });
 });

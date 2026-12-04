@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { AgentLogEntry, LogLevel } from '@/api';
 
 const props = defineProps<{ entries: AgentLogEntry[]; error: Error | null; loading: boolean }>();
 
 const { t, locale } = useI18n();
+const levelFilter = ref<'all' | LogLevel>('all');
+const query = ref('');
+
+const isZh = computed(() => locale.value.startsWith('zh'));
 
 function levelLabelKey(level: LogLevel): string {
   if (level === 'warn') return 'node.logs.level_warn';
@@ -29,10 +33,44 @@ const rows = computed(() =>
     message: entry.message,
   })),
 );
+
+const filteredRows = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  return rows.value.filter((row) => {
+    if (levelFilter.value !== 'all' && row.level !== levelFilter.value) return false;
+    if (q && !row.message.toLowerCase().includes(q)) return false;
+    return true;
+  });
+});
 </script>
 
 <template>
   <div class="log-stream" data-test="log-panel">
+    <div v-if="rows.length > 0" class="log-toolbar" data-test="log-toolbar">
+      <input
+        v-model="query"
+        type="search"
+        class="log-search"
+        :placeholder="isZh ? '搜索日志内容…' : 'Filter log messages…'"
+        :aria-label="isZh ? '搜索日志内容' : 'Filter log messages'"
+        data-test="log-search-input"
+      />
+      <div class="log-levels" role="group" :aria-label="isZh ? '日志级别' : 'Log level'">
+        <button
+          v-for="lvl in (['all', 'info', 'warn', 'error'] as const)"
+          :key="lvl"
+          type="button"
+          class="btn btn--sm log-level-btn"
+          :class="{ 'is-active': levelFilter === lvl }"
+          :aria-pressed="levelFilter === lvl"
+          :data-test="`log-level-${lvl}`"
+          @click="levelFilter = lvl"
+        >
+          {{ lvl === 'all' ? (isZh ? '全部' : 'All') : t(levelLabelKey(lvl)) }}
+        </button>
+      </div>
+    </div>
+
     <p v-if="loading && rows.length === 0" class="placeholder" data-test="log-loading">
       {{ t('node.logs.loading') }}
     </p>
@@ -42,7 +80,16 @@ const rows = computed(() =>
     <p v-else-if="rows.length === 0" class="placeholder" data-test="log-empty">
       {{ t('node.logs.empty') }}
     </p>
-    <article v-for="row in rows" v-else :key="row.key" class="log-entry" data-test="log-entry">
+    <p v-else-if="filteredRows.length === 0" class="placeholder" data-test="log-no-match">
+      {{ isZh ? '没有匹配的日志条目。' : 'No log entries match the current filter.' }}
+    </p>
+    <article
+      v-for="row in filteredRows"
+      v-else
+      :key="row.key"
+      class="log-entry"
+      data-test="log-entry"
+    >
       <div class="log-meta">
         <span class="log-level" :class="row.level">{{ row.levelLabel }}</span>
         <span class="log-time">{{ row.time }}</span>
@@ -57,6 +104,30 @@ const rows = computed(() =>
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.log-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.log-search {
+  flex: 1 1 220px;
+  max-width: 340px;
+  min-width: 0;
+}
+.log-levels {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.log-level-btn.is-active {
+  background: var(--accent-blue-soft);
+  border-color: var(--accent-blue);
+  color: var(--text-primary);
 }
 .placeholder {
   color: var(--text-muted);
