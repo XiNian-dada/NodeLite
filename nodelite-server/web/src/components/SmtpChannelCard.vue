@@ -132,7 +132,13 @@ watch(
           </button>
         </header>
 
-        <form ref="formRef" class="form modal-form" data-test="smtp-form" @submit.prevent="submitModal">
+        <form
+          ref="formRef"
+          class="form modal-form"
+          novalidate
+          data-test="smtp-form"
+          @submit.prevent="submitModal"
+        >
           <div class="split">
             <label class="field">
               <span>{{ t('alerts.smtp.host') }}</span>
@@ -140,7 +146,14 @@ watch(
             </label>
             <label class="field">
               <span>{{ t('alerts.smtp.port') }}</span>
-              <input v-model.number="local.port" type="number" min="1" max="65535" data-test="smtp-port" />
+              <input
+                v-model.number="local.port"
+                type="number"
+                min="1"
+                max="65535"
+                required
+                data-test="smtp-port"
+              />
             </label>
           </div>
           <label class="field">
@@ -194,10 +207,9 @@ watch(
               {{ t('alerts.modal.cancel') }}
             </button>
             <button
-              type="button"
+              type="submit"
               class="btn btn--primary btn--sm"
               data-test="smtp-modal-close"
-              @click="submitModal"
             >
               {{ t('alerts.modal.done') }}
             </button>

@@ -66,13 +66,31 @@ describe('InspectionCard', () => {
 
     // Open modal again and confirm
     await wrapper.find('[data-test="open-inspection-config"]').trigger('click');
+    expect(wrapper.find('[data-test="inspection-modal-close"]').attributes('type')).toBe('submit');
     await wrapper.find('[data-test="inspection-lookback"]').setValue('48');
     await wrapper.find('[data-test="inspection-cpu-warn"]').setValue('70');
-    await wrapper.find('[data-test="inspection-modal-close"]').trigger('click');
+    await wrapper.find('[data-test="inspection-form"]').trigger('submit');
     expect(wrapper.find('[data-test="inspection-modal"]').exists()).toBe(false);
     expect(inspection.lookback_hours).toBe(48);
     expect(typeof inspection.lookback_hours).toBe('number');
     expect(inspection.cpu_warn_percent).toBe(70);
+  });
+
+  it('blocks closing modal when numeric fields are cleared or local_time is invalid', async () => {
+    const inspection = reactive(viewToDraft(makeAlertSettingsView()).inspection);
+    const wrapper = mountCard(inspection);
+    await wrapper.find('[data-test="open-inspection-config"]').trigger('click');
+
+    await wrapper.find('[data-test="inspection-lookback"]').setValue('');
+    await wrapper.find('[data-test="inspection-form"]').trigger('submit');
+    expect(wrapper.find('[data-test="inspection-modal"]').exists()).toBe(true);
+    expect(inspection.lookback_hours).toBe(24);
+
+    await wrapper.find('[data-test="inspection-lookback"]').setValue('24');
+    await wrapper.find('[data-test="inspection-local-time"]').setValue('25:99');
+    await wrapper.find('[data-test="inspection-form"]').trigger('submit');
+    expect(wrapper.find('[data-test="inspection-modal"]').exists()).toBe(true);
+    expect(inspection.local_time).toBe('09:00');
   });
 
   it('toggles delivery channels through DeliveryCheckboxes in modal', async () => {
@@ -83,7 +101,7 @@ describe('InspectionCard', () => {
     await wrapper.find('[data-test="open-inspection-config"]').trigger('click');
     await wrapper.find('[data-test="delivery-webhook"]').setValue(true);
     expect(inspection.delivery).toEqual(['smtp']);
-    await wrapper.find('[data-test="inspection-modal-close"]').trigger('click');
+    await wrapper.find('[data-test="inspection-form"]').trigger('submit');
     expect(inspection.delivery).toEqual(['smtp', 'webhook']);
   });
 

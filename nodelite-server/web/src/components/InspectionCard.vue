@@ -116,11 +116,24 @@ const summary = computed(() => {
           </button>
         </header>
 
-        <form ref="formRef" class="form modal-form" data-test="inspection-form" @submit.prevent="submitModal">
+        <form
+          ref="formRef"
+          class="form modal-form"
+          novalidate
+          data-test="inspection-form"
+          @submit.prevent="submitModal"
+        >
           <div class="split">
             <label class="field">
               <span>{{ t('alerts.inspection.local_time') }}</span>
-              <input v-model="local.local_time" type="text" placeholder="09:00" data-test="inspection-local-time" />
+              <input
+                v-model="local.local_time"
+                type="text"
+                placeholder="09:00"
+                required
+                pattern="([01]?[0-9]|2[0-3]):[0-5][0-9]"
+                data-test="inspection-local-time"
+              />
             </label>
             <label class="field">
               <span>{{ t('alerts.inspection.lookback_hours') }}</span>
@@ -129,6 +142,7 @@ const summary = computed(() => {
                 type="number"
                 min="1"
                 :max="MAX_INSPECTION_LOOKBACK_HOURS"
+                required
                 data-test="inspection-lookback"
               />
             </label>
@@ -145,6 +159,7 @@ const summary = computed(() => {
                 type="number"
                 min="1"
                 :max="MAX_INSPECTION_OFFLINE_GRACE_MINUTES"
+                required
                 data-test="inspection-offline-grace"
               />
             </label>
@@ -154,6 +169,7 @@ const summary = computed(() => {
                 v-model.number="local.latency_warn_ms"
                 type="number"
                 min="1"
+                required
                 data-test="inspection-latency-warn"
               />
             </label>
@@ -166,6 +182,7 @@ const summary = computed(() => {
                 type="number"
                 min="1"
                 max="100"
+                required
                 data-test="inspection-cpu-warn"
               />
             </label>
@@ -176,6 +193,7 @@ const summary = computed(() => {
                 type="number"
                 min="1"
                 max="100"
+                required
                 data-test="inspection-memory-warn"
               />
             </label>
@@ -190,10 +208,9 @@ const summary = computed(() => {
               {{ t('alerts.modal.cancel') }}
             </button>
             <button
-              type="button"
+              type="submit"
               class="btn btn--primary btn--sm"
               data-test="inspection-modal-close"
-              @click="submitModal"
             >
               {{ t('alerts.modal.done') }}
             </button>

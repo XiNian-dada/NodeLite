@@ -59,7 +59,8 @@ describe('WebhookChannelCard', () => {
     expect(wrapper.find('[data-test="webhook-secret"]').attributes('placeholder')).toBe(
       'leave blank to keep',
     );
-    await wrapper.find('[data-test="webhook-modal-close"]').trigger('click');
+    expect(wrapper.find('[data-test="webhook-modal-close"]').attributes('type')).toBe('submit');
+    await wrapper.find('[data-test="webhook-form"]').trigger('submit');
 
     const blank = reactive(
       viewToDraft(makeAlertSettingsView({ webhook: { enabled: true, secret_configured: false } })).webhook,
@@ -90,10 +91,32 @@ describe('WebhookChannelCard', () => {
     await wrapper.find('[data-test="open-webhook-config"]').trigger('click');
     await wrapper.find('[data-test="webhook-url"]').setValue('https://hooks.example.com/y');
     await wrapper.find('[data-test="webhook-clear-secret"]').setValue(true);
-    await wrapper.find('[data-test="webhook-modal-close"]').trigger('click');
+    await wrapper.find('[data-test="webhook-form"]').trigger('submit');
     expect(wrapper.find('[data-test="webhook-modal"]').exists()).toBe(false);
     expect(webhook.url).toBe('https://hooks.example.com/y');
     expect(webhook.clear_secret).toBe(true);
+  });
+
+  it('blocks closing modal when webhook URL is invalid or blank while enabled', async () => {
+    const webhook = reactive(viewToDraft(makeAlertSettingsView({ webhook: { enabled: true } })).webhook);
+    const originalUrl = webhook.url;
+    const wrapper = mountCard(webhook);
+    await wrapper.find('[data-test="open-webhook-config"]').trigger('click');
+
+    await wrapper.find('[data-test="webhook-url"]').setValue('not-a-url');
+    await wrapper.find('[data-test="webhook-form"]').trigger('submit');
+    expect(wrapper.find('[data-test="webhook-modal"]').exists()).toBe(true);
+    expect(webhook.url).toBe(originalUrl);
+
+    await wrapper.find('[data-test="webhook-url"]').setValue('ftp://hooks.example.com/x');
+    await wrapper.find('[data-test="webhook-form"]').trigger('submit');
+    expect(wrapper.find('[data-test="webhook-modal"]').exists()).toBe(true);
+    expect(webhook.url).toBe(originalUrl);
+
+    await wrapper.find('[data-test="webhook-url"]').setValue('');
+    await wrapper.find('[data-test="webhook-form"]').trigger('submit');
+    expect(wrapper.find('[data-test="webhook-modal"]').exists()).toBe(true);
+    expect(webhook.url).toBe(originalUrl);
   });
 
   it('collapses details while disabled and opens config modal', async () => {

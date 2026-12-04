@@ -114,10 +114,22 @@ watch(
           </button>
         </header>
 
-        <form ref="formRef" class="form modal-form" data-test="webhook-form" @submit.prevent="submitModal">
+        <form
+          ref="formRef"
+          class="form modal-form"
+          novalidate
+          data-test="webhook-form"
+          @submit.prevent="submitModal"
+        >
           <label class="field">
             <span>{{ t('alerts.webhook.url') }}</span>
-            <input v-model="local.url" type="text" data-test="webhook-url" />
+            <input
+              v-model="local.url"
+              type="url"
+              pattern="https?://.+"
+              :required="local.enabled"
+              data-test="webhook-url"
+            />
           </label>
           <label class="field">
             <span>{{ t('alerts.webhook.secret') }}</span>
@@ -148,10 +160,9 @@ watch(
               {{ t('alerts.modal.cancel') }}
             </button>
             <button
-              type="button"
+              type="submit"
               class="btn btn--primary btn--sm"
               data-test="webhook-modal-close"
-              @click="submitModal"
             >
               {{ t('alerts.modal.done') }}
             </button>

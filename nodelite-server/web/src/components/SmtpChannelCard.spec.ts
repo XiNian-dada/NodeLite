@@ -68,7 +68,8 @@ describe('SmtpChannelCard', () => {
     expect(wrapper.find('[data-test="smtp-password"]').attributes('placeholder')).toBe('leave blank to keep');
 
     // Close modal
-    await wrapper.find('[data-test="smtp-modal-close"]').trigger('click');
+    expect(wrapper.find('[data-test="smtp-modal-close"]').attributes('type')).toBe('submit');
+    await wrapper.find('[data-test="smtp-form"]').trigger('submit');
     expect(wrapper.find('[data-test="smtp-modal"]').exists()).toBe(false);
   });
 
@@ -93,7 +94,7 @@ describe('SmtpChannelCard', () => {
 
     await wrapper.find('[data-test="open-smtp-config"]').trigger('click');
     await wrapper.find('[data-test="smtp-password"]').setValue('confirmed-secret');
-    await wrapper.find('[data-test="smtp-modal-close"]').trigger('click');
+    await wrapper.find('[data-test="smtp-form"]').trigger('submit');
     expect(wrapper.find('[data-test="smtp-modal"]').exists()).toBe(false);
     expect(smtp.password).toBe('confirmed-secret');
   });
@@ -105,7 +106,7 @@ describe('SmtpChannelCard', () => {
     await wrapper.find('[data-test="smtp-clear-password"]').setValue(true);
     expect(wrapper.find('[data-test="smtp-password"]').attributes('disabled')).toBeDefined();
     expect(smtp.clear_password).toBe(false);
-    await wrapper.find('[data-test="smtp-modal-close"]').trigger('click');
+    await wrapper.find('[data-test="smtp-form"]').trigger('submit');
     expect(smtp.clear_password).toBe(true);
   });
 
@@ -114,16 +115,21 @@ describe('SmtpChannelCard', () => {
     const wrapper = mountCard(smtp);
     await wrapper.find('[data-test="open-smtp-config"]').trigger('click');
     await wrapper.find('[data-test="smtp-recipients"]').setValue('a@x.com, b@x.com');
-    await wrapper.find('[data-test="smtp-modal-close"]').trigger('click');
+    await wrapper.find('[data-test="smtp-form"]').trigger('submit');
     expect(smtp.recipients).toEqual(['a@x.com', 'b@x.com']);
   });
 
-  it('blocks closing modal when port fails form validation', async () => {
+  it('blocks closing modal when port fails form validation or is cleared', async () => {
     const smtp = reactive(viewToDraft(makeAlertSettingsView()).smtp);
     const wrapper = mountCard(smtp);
     await wrapper.find('[data-test="open-smtp-config"]').trigger('click');
     await wrapper.find('[data-test="smtp-port"]').setValue('70000');
-    await wrapper.find('[data-test="smtp-modal-close"]').trigger('click');
+    await wrapper.find('[data-test="smtp-form"]').trigger('submit');
+    expect(wrapper.find('[data-test="smtp-modal"]').exists()).toBe(true);
+    expect(smtp.port).toBe(587);
+
+    await wrapper.find('[data-test="smtp-port"]').setValue('');
+    await wrapper.find('[data-test="smtp-form"]').trigger('submit');
     expect(wrapper.find('[data-test="smtp-modal"]').exists()).toBe(true);
     expect(smtp.port).toBe(587);
   });
