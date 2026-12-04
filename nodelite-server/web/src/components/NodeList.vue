@@ -41,7 +41,10 @@ const filteredNodes = computed(() => {
       node.identity.node_label,
       node.identity.node_id,
       node.identity.hostname,
-      node.location,
+      node.location_override_city,
+      node.location_override_country,
+      node.geoip_city,
+      node.geoip_country,
       ...(node.identity.tags ?? []),
     ]
       .filter(Boolean)
