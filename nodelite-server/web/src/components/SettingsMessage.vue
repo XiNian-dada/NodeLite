@@ -4,7 +4,7 @@ defineProps<{ state: 'ok' | 'error' | 'info' | null; text: string }>();
 
 <template>
   <p
-    v-if="(state && text) || text"
+    v-if="text"
     class="settings-message"
     :class="state ?? 'info'"
     data-test="settings-message"

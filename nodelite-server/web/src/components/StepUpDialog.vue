@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, useId } from 'vue';
+import { onMounted, onUnmounted, ref, useId } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { apiClient, type SettingsAuth } from '@/api';
 import { authenticatePasskey, supportsPasskeys } from '@/auth/passkey';
@@ -19,15 +19,25 @@ const password = ref('');
 const busy = ref(false);
 const error = ref('');
 
+let active = true;
+
+onUnmounted(() => {
+  active = false;
+});
+
 onMounted(async () => {
-  if (auth.value) return;
-  loadingAuth.value = true;
+  // Render cached auth immediately to avoid modal flicker, then revalidate so
+  // 2FA or passkey changes from another tab are never missed.
+  loadingAuth.value = !auth.value;
   try {
-    auth.value = (await apiClient.settings()).auth;
+    const freshAuth = (await apiClient.settings()).auth;
+    if (active) auth.value = freshAuth;
   } catch (cause) {
-    error.value = messageFromError(cause, 'unknown');
+    if (active && !auth.value) {
+      error.value = messageFromError(cause, 'unknown');
+    }
   } finally {
-    loadingAuth.value = false;
+    if (active) loadingAuth.value = false;
   }
 });
 

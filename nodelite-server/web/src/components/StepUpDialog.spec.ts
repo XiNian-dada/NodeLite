@@ -35,6 +35,7 @@ const dictionary = {
     'settings.security.verification_code': '6-digit code',
     'settings.password.current': 'Current password',
     'settings.passkeys.cancel': 'Cancel',
+    'common.waiting_for_data': 'Waiting…',
   },
   'zh-CN': {},
 };
@@ -113,6 +114,21 @@ describe('StepUpDialog', () => {
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     expect(apiClient.confirmSettings).toHaveBeenCalledWith({ current_password: 'secret' });
+    wrapper.unmount();
+  });
+
+  it('renders cached auth immediately and revalidates fresh 2FA state on mount', async () => {
+    const { useSettingsStore } = await import('@/stores/settings');
+    const cached = makeSettings();
+    cached.auth.two_factor_enabled = false;
+    cached.auth.passkeys = [];
+    const store = useSettingsStore();
+    store.data = cached;
+
+    const wrapper = await mountDialog(true);
+    expect(apiClient.settings).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[data-test="step-up-code"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="step-up-passkey"]').exists()).toBe(true);
     wrapper.unmount();
   });
 

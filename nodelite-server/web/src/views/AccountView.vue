@@ -117,8 +117,16 @@ function logout(): void {
 
             <div class="account__stack">
               <ChangePasswordCard class="account__password" />
-              <TwoFactorPanel class="account__two-factor" :auth="auth" @changed="store.load()" />
-              <PasskeyPanel class="account__passkeys" :auth="auth" @changed="store.load()" />
+              <TwoFactorPanel
+                class="account__two-factor"
+                :auth="auth"
+                @changed="store.refresh({ force: true })"
+              />
+              <PasskeyPanel
+                class="account__passkeys"
+                :auth="auth"
+                @changed="store.refresh({ force: true })"
+              />
             </div>
           </div>
         </template>

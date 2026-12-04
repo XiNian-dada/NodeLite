@@ -74,23 +74,34 @@ function mbpsInputValue(value: number | null | undefined): string {
   return value == null ? '' : String(value / KBPS_PER_MBPS);
 }
 
-export function syncDraftsFromAgent(
-  agent: SettingsAgentToken | undefined,
-  serviceDraft: ServiceDraft,
-  locationDraft: LocationDraft,
-): void {
+function syncServiceDraft(agent: SettingsAgentToken | undefined, serviceDraft: ServiceDraft): void {
   serviceDraft.serviceDate = dateInputValue(agent?.service_expires_at);
   serviceDraft.serviceUnlimited = agent?.service_unlimited ?? false;
   serviceDraft.renewalPrice = agent?.renewal_price ?? '';
   serviceDraft.trafficLimitGiB = gibInputValue(agent?.traffic_limit_bytes);
   serviceDraft.trafficAccounting = agent?.traffic_accounting ?? 'bidirectional';
   serviceDraft.trafficThrottleMbps = mbpsInputValue(agent?.traffic_throttle_kbps);
+}
+
+function syncLocationDraft(
+  agent: SettingsAgentToken | undefined,
+  locationDraft: LocationDraft,
+): void {
   locationDraft.country = agent?.location_override_country ?? '';
   locationDraft.city = agent?.location_override_city ?? '';
   locationDraft.latitude =
     agent?.location_override_latitude == null ? '' : String(agent.location_override_latitude);
   locationDraft.longitude =
     agent?.location_override_longitude == null ? '' : String(agent.location_override_longitude);
+}
+
+export function syncDraftsFromAgent(
+  agent: SettingsAgentToken | undefined,
+  serviceDraft: ServiceDraft,
+  locationDraft: LocationDraft,
+): void {
+  syncServiceDraft(agent, serviceDraft);
+  syncLocationDraft(agent, locationDraft);
 }
 
 function resetMessage(message: SettingsMessageState): void {
@@ -169,22 +180,12 @@ export function useNodeSettingsDraft(nodeId: Ref<string>, t: NodeSettingsTransla
   let locationBaseline = '';
 
   function syncServiceFromAgent(value: SettingsAgentToken | undefined): void {
-    serviceDraft.serviceDate = dateInputValue(value?.service_expires_at);
-    serviceDraft.serviceUnlimited = value?.service_unlimited ?? false;
-    serviceDraft.renewalPrice = value?.renewal_price ?? '';
-    serviceDraft.trafficLimitGiB = gibInputValue(value?.traffic_limit_bytes);
-    serviceDraft.trafficAccounting = value?.traffic_accounting ?? 'bidirectional';
-    serviceDraft.trafficThrottleMbps = mbpsInputValue(value?.traffic_throttle_kbps);
+    syncServiceDraft(value, serviceDraft);
     serviceBaseline = JSON.stringify(serviceDraft);
   }
 
   function syncLocationFromAgent(value: SettingsAgentToken | undefined): void {
-    locationDraft.country = value?.location_override_country ?? '';
-    locationDraft.city = value?.location_override_city ?? '';
-    locationDraft.latitude =
-      value?.location_override_latitude == null ? '' : String(value.location_override_latitude);
-    locationDraft.longitude =
-      value?.location_override_longitude == null ? '' : String(value.location_override_longitude);
+    syncLocationDraft(value, locationDraft);
     locationBaseline = JSON.stringify(locationDraft);
   }
 
@@ -224,6 +225,7 @@ export function useNodeSettingsDraft(nodeId: Ref<string>, t: NodeSettingsTransla
         serviceMessage.text = t('node.settings.traffic_throttle_requires_limit');
         return;
       }
+      const submitted = JSON.stringify(serviceDraft);
       const resp = await apiClient.updateNodeServiceMetadata(nodeId.value, {
         service_expires_at: serviceDraft.serviceUnlimited
           ? null
@@ -235,8 +237,14 @@ export function useNodeSettingsDraft(nodeId: Ref<string>, t: NodeSettingsTransla
         traffic_throttle_kbps: trafficThrottleKbps,
       });
       await settingsStore.refresh({ force: true });
-      serviceDraft.renewalPrice = renewalPrice;
-      serviceBaseline = JSON.stringify(serviceDraft);
+      if (JSON.stringify(serviceDraft) === submitted) {
+        if (!settingsStore.error && agent.value) {
+          syncServiceFromAgent(agent.value);
+        } else {
+          serviceDraft.renewalPrice = renewalPrice;
+          serviceBaseline = JSON.stringify(serviceDraft);
+        }
+      }
       serviceMessage.state = 'ok';
       serviceMessage.text = resp.message || t('node.settings.service_meta_saved');
     } catch (e) {
@@ -265,6 +273,7 @@ export function useNodeSettingsDraft(nodeId: Ref<string>, t: NodeSettingsTransla
 
     locationSaving.value = true;
     try {
+      const submitted = JSON.stringify(locationDraft);
       const country = clear ? '' : locationDraft.country.trim();
       const city = clear ? '' : locationDraft.city.trim();
       const resp = await apiClient.updateNodeLocationOverride(nodeId.value, {
@@ -274,13 +283,19 @@ export function useNodeSettingsDraft(nodeId: Ref<string>, t: NodeSettingsTransla
         longitude,
       });
       await settingsStore.refresh({ force: true });
-      locationDraft.country = country;
-      locationDraft.city = city;
-      if (clear) {
-        locationDraft.latitude = '';
-        locationDraft.longitude = '';
+      if (JSON.stringify(locationDraft) === submitted) {
+        if (!settingsStore.error && agent.value) {
+          syncLocationFromAgent(agent.value);
+        } else {
+          locationDraft.country = country;
+          locationDraft.city = city;
+          if (clear) {
+            locationDraft.latitude = '';
+            locationDraft.longitude = '';
+          }
+          locationBaseline = JSON.stringify(locationDraft);
+        }
       }
-      locationBaseline = JSON.stringify(locationDraft);
       locationMessage.state = 'ok';
       locationMessage.text = resp.message || t('node.settings.location_saved');
     } catch (e) {

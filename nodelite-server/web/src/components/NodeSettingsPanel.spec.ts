@@ -303,6 +303,35 @@ describe('NodeSettingsPanel', () => {
     expect(wrapper.find('[data-test="settings-message"]').text()).toBe('Location saved');
   });
 
+  it('syncs canonical server service metadata after save without clobbering unsaved location edits', async () => {
+    const wrapper = await mountPanel('node-a');
+    await wrapper.find('[data-test="node-location-city-input"]').setValue('Osaka');
+    await wrapper.find('[data-test="node-service-unlimited-input"]').setValue(true);
+
+    const updatedSettings = makeSettings({
+      agents: [
+        {
+          ...makeSettings().agents[0]!,
+          node_id: 'node-a',
+          service_expires_at: null,
+          service_unlimited: true,
+          renewal_price: '$4/mo',
+        },
+      ],
+    });
+    mockSettings.mockResolvedValueOnce(updatedSettings);
+
+    await wrapper.find('[data-test="node-service-meta-save"]').trigger('click');
+    await flushPromises();
+
+    expect(
+      (wrapper.find('[data-test="node-service-expiry-input"]').element as HTMLInputElement).value,
+    ).toBe('');
+    expect(
+      (wrapper.find('[data-test="node-location-city-input"]').element as HTMLInputElement).value,
+    ).toBe('Osaka');
+  });
+
   it('surfaces the server error message when refresh fails', async () => {
     const { ApiError } = await import('@/api/client');
     mockRefresh.mockReset();

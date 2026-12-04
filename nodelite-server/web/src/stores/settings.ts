@@ -15,31 +15,39 @@ export const useSettingsStore = defineStore('settings', () => {
   let queuedForce = false;
 
   async function runFetch(): Promise<void> {
-    loading.value = true;
     error.value = null;
     try {
       data.value = await apiClient.settings();
     } catch (e) {
       if (e instanceof ApiAbortError) return;
       error.value = e instanceof Error ? e : new Error(String(e));
-    } finally {
-      loading.value = false;
     }
+  }
+
+  function startLoop(): Promise<void> {
+    loading.value = true;
+    const loop = (async () => {
+      do {
+        queuedForce = false;
+        await runFetch();
+      } while (queuedForce);
+    })().finally(() => {
+      if (inFlight === loop) {
+        inFlight = null;
+      }
+      loading.value = false;
+    });
+    inFlight = loop;
+    return loop;
   }
 
   async function refresh(options?: { force?: boolean }): Promise<void> {
     if (inFlight) {
       if (options?.force) queuedForce = true;
       await inFlight;
-      if (!queuedForce) return;
+      return;
     }
-    do {
-      queuedForce = false;
-      inFlight = runFetch().finally(() => {
-        inFlight = null;
-      });
-      await inFlight;
-    } while (queuedForce);
+    await startLoop();
   }
 
   /** Alias for refresh(); pages call this on mount for readability. */

@@ -96,7 +96,7 @@ const summaryTiles = computed(() => {
           <InstallAgentCard
             class="settings__card settings__install"
             :settings="store.data"
-            @created="store.refresh()"
+            @created="store.refresh({ force: true })"
           />
           <ServerUpdateCard class="settings__card" :settings="store.data" />
           <OpsCard class="settings__card" :settings="store.data" />
@@ -106,8 +106,8 @@ const summaryTiles = computed(() => {
           :agents="store.data.agents"
           :auth-enabled="store.data.auth.enabled"
           :two-factor-enabled="store.data.auth.two_factor_enabled"
-          @saved="store.refresh()"
-          @deleted="store.refresh()"
+          @saved="store.refresh({ force: true })"
+          @deleted="store.refresh({ force: true })"
         />
       </template>
       <SettingsMessage
