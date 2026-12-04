@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { onBeforeRouteLeave } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import AppLayout from '@/components/AppLayout.vue';
 import AlertOverviewCard from '@/components/AlertOverviewCard.vue';
@@ -14,7 +15,7 @@ import { messageFromError } from '@/lib/apiError';
 import { draftToPayload, emptyAlertsConfig, viewToDraft } from '@/lib/alertsDraft';
 import { useAlertsStore } from '@/stores/alerts';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const store = useAlertsStore();
 
 // The reactive draft is the single source of truth (no DOM-as-state). Seeded
@@ -26,7 +27,7 @@ const deliveryOpen = ref(true);
 const inspectionOpen = ref(true);
 
 const draftReady = ref(false);
-let seededDraft = '';
+const seededSnapshot = ref('');
 
 // The server replaces the whole config on save, so an unseeded draft would wipe it,
 // and after a failed load the draft cannot be trusted to reflect the server.
@@ -35,13 +36,36 @@ const canSave = computed(() => draftReady.value && !store.saving && !store.error
 function seedDraft(): void {
   if (!store.config) return;
   Object.assign(draft, viewToDraft(store.config));
-  seededDraft = JSON.stringify(draft);
+  seededSnapshot.value = JSON.stringify(draft);
   draftReady.value = true;
 }
 
+const dirty = computed(() => draftReady.value && JSON.stringify(draft) !== seededSnapshot.value);
+const isZh = computed(() => locale.value.startsWith('zh'));
+
 function isDraftDirty(): boolean {
-  return draftReady.value && JSON.stringify(draft) !== seededDraft;
+  return dirty.value;
 }
+
+function resetDraft(): void {
+  seedDraft();
+  message.state = null;
+  message.text = '';
+}
+
+function onBeforeUnload(event: BeforeUnloadEvent): void {
+  if (!dirty.value) return;
+  event.preventDefault();
+  event.returnValue = '';
+}
+
+onBeforeRouteLeave(() => {
+  if (!dirty.value) return true;
+  const prompt = isZh.value
+    ? '告警配置有未保存的更改，确定要离开吗？'
+    : 'You have unsaved alert changes. Leave without saving?';
+  return window.confirm(prompt);
+});
 
 seedDraft();
 
@@ -50,7 +74,14 @@ async function loadConfig(): Promise<void> {
   if (!isDraftDirty()) seedDraft();
 }
 
-onMounted(loadConfig);
+onMounted(() => {
+  void loadConfig();
+  window.addEventListener('beforeunload', onBeforeUnload);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('beforeunload', onBeforeUnload);
+});
 
 async function save(): Promise<void> {
   if (!canSave.value) return;
@@ -178,6 +209,9 @@ async function save(): Promise<void> {
           <aside class="alerts__aside">
             <PreviewCard :preview="store.preview" />
             <article class="save-bar panel" data-test="alerts-save-bar">
+              <p v-if="dirty" class="save-bar__dirty" data-test="alerts-dirty-badge">
+                {{ isZh ? '有未保存的更改' : 'Unsaved changes' }}
+              </p>
               <div class="save-bar__actions">
                 <button
                   type="button"
@@ -187,6 +221,16 @@ async function save(): Promise<void> {
                   @click="save"
                 >
                   {{ t('alerts.save') }}
+                </button>
+                <button
+                  v-if="dirty"
+                  type="button"
+                  class="btn btn--subtle"
+                  :disabled="store.saving"
+                  data-test="alerts-reset"
+                  @click="resetDraft"
+                >
+                  {{ isZh ? '放弃更改' : 'Discard changes' }}
                 </button>
                 <SettingsMessage
                   v-if="store.error"
@@ -346,10 +390,11 @@ async function save(): Promise<void> {
   flex-direction: column;
   gap: 14px;
 }
-.save-bar :deep(.reauth-fields) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+.save-bar__dirty {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent-yellow);
 }
 .save-bar__actions {
   display: flex;

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { createMemoryHistory, createRouter, type Router } from 'vue-router';
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 import { createApp, defineComponent, h } from 'vue';
 import { setupI18n, getI18n, __resetI18nForTest } from '@/i18n';
 import { apiClient, type AlertSettingsResponse } from '@/api';
@@ -127,9 +127,9 @@ describe('AlertsView', () => {
     const router = makeRouter();
     await router.push('/alerts');
     await router.isReady();
-    const wrapper = mount(AlertsView, { global: { plugins: [pinia, router, getI18n()] } });
+    const wrapper = mount(RouterView, { global: { plugins: [pinia, router, getI18n()] } });
     await flushPromises();
-    return wrapper;
+    return Object.assign(wrapper, { router });
   }
 
   it('loads on mount and renders the editor cards', async () => {
@@ -329,6 +329,62 @@ describe('AlertsView', () => {
 
       expect(wrapper.find('[data-test="alerts-save"]').attributes('disabled')).toBeDefined();
       expect(wrapper.find('[data-test="alerts-retry-load"]').exists()).toBe(true);
+    });
+  });
+
+  describe('unsaved changes protection', () => {
+    it('shows dirty badge and discard button after edits, and restores baseline on discard', async () => {
+      const wrapper = await mountView();
+      expect(wrapper.find('[data-test="alerts-dirty-badge"]').exists()).toBe(false);
+      expect(wrapper.find('[data-test="alerts-reset"]').exists()).toBe(false);
+
+      const overview = wrapper.findComponent(AlertOverviewCard);
+      const originalEnabled = overview.props('modelValue').enabled;
+      overview.vm.$emit('update:modelValue', {
+        ...overview.props('modelValue'),
+        enabled: !originalEnabled,
+      });
+      await flushPromises();
+
+      expect(wrapper.find('[data-test="alerts-dirty-badge"]').exists()).toBe(true);
+      const resetBtn = wrapper.find('[data-test="alerts-reset"]');
+      expect(resetBtn.exists()).toBe(true);
+
+      await resetBtn.trigger('click');
+      await flushPromises();
+
+      expect(wrapper.find('[data-test="alerts-dirty-badge"]').exists()).toBe(false);
+      expect(wrapper.find('[data-test="alerts-reset"]').exists()).toBe(false);
+      expect(overview.props('modelValue').enabled).toBe(originalEnabled);
+    });
+
+    it('prompts before leaving route with unsaved changes and respects confirmation', async () => {
+      const confirmSpy = vi.spyOn(window, 'confirm');
+      const wrapper = await mountView();
+
+      await wrapper.router.push('/');
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(wrapper.router.currentRoute.value.path).toBe('/');
+
+      await wrapper.router.push('/alerts');
+      await flushPromises();
+
+      const overview = wrapper.findComponent(AlertOverviewCard);
+      overview.vm.$emit('update:modelValue', {
+        ...overview.props('modelValue'),
+        enabled: !overview.props('modelValue').enabled,
+      });
+      await flushPromises();
+
+      confirmSpy.mockReturnValueOnce(false);
+      await wrapper.router.push('/');
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      expect(wrapper.router.currentRoute.value.path).toBe('/alerts');
+
+      confirmSpy.mockReturnValueOnce(true);
+      await wrapper.router.push('/');
+      expect(confirmSpy).toHaveBeenCalledTimes(2);
+      expect(wrapper.router.currentRoute.value.path).toBe('/');
     });
   });
 });
