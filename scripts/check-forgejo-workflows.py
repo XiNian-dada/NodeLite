@@ -61,6 +61,10 @@ assert 'if [ "$SOURCE_REF" != "refs/tags/$RELEASE_TAG" ]' in release
 assert "Publish complete Forgejo draft" in release and "publish-forgejo-release.py" in release
 assert "cargo zigbuild" in release and not re.search(r"(?m)^\s*cross build", release)
 assert "cargo-zigbuild --version 0.24.1 --locked" in release
+for wf_name in ("ci.yml", "coverage.yml", "release.yml"):
+    wf_env = yaml.load((workflows / wf_name).read_text(), Loader=yaml.BaseLoader).get("env", {})
+    assert wf_env.get("RUSTUP_DIST_SERVER") == "https://static.rust-lang.org", wf_name
+    assert wf_env.get("RUSTUP_UPDATE_ROOT") == "https://static.rust-lang.org/rustup", wf_name
 pages = (workflows / "pages.yml").read_text()
 assert "NODELITE_ONLINE_PRIVATE_KEY" not in pages and "schedule:" not in pages
 assert "deploy-pages" not in pages and 'test ! -d "$RUNNER_TEMP/nodelite-site/updates"' in pages

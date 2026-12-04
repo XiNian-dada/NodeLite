@@ -410,7 +410,7 @@ jobs:
         "$RUNNER_TEMP/zig/bin/pip" install --only-binary=:all: ziglang==0.13.0
         printf '%s\n' "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
         cargo install cargo-zigbuild --version 0.24.1 --locked
-        rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+        rustup target add "${{ matrix.target }}"
     - name: Disable local linker overrides for CI cross build
       run: |
         if [ -f .cargo/config.toml ]; then
@@ -570,6 +570,8 @@ concurrency:
 env:
   CARGO_BUILD_JOBS: '2'
   CARGO_TERM_COLOR: always
+  RUSTUP_DIST_SERVER: https://static.rust-lang.org
+  RUSTUP_UPDATE_ROOT: https://static.rust-lang.org/rustup
   CI: 'true'
 defaults:
   run:
