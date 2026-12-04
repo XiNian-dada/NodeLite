@@ -131,7 +131,7 @@ impl HostCollector {
             rx_packets: network_totals.rx_packets,
             tx_packets: network_totals.tx_packets,
             rx_dropped_packets: network_totals.rx_dropped_packets,
-            tx_dropped_packets: Some(network_totals.tx_dropped_packets),
+            tx_dropped_packets: network_totals.tx_dropped_packets,
         });
         super::log_network_rate_anomalies(self.network_rate_baselines.observe(
             network_metrics.rx_bytes_per_sec,
@@ -367,7 +367,7 @@ fn parse_network_totals(content: &str) -> Result<NetworkTotals> {
     let mut rx_packets = 0_u64;
     let mut tx_packets = 0_u64;
     let mut rx_dropped_packets = 0_u64;
-    let mut tx_dropped_packets = 0_u64;
+    let mut tx_dropped_packets = Some(0_u64);
 
     for line in content.lines().skip(2) {
         let Some((iface, counters)) = line.split_once(':') else {
@@ -382,7 +382,9 @@ fn parse_network_totals(content: &str) -> Result<NetworkTotals> {
         rx_packets = rx_packets.saturating_add(iface_totals.rx_packets);
         tx_packets = tx_packets.saturating_add(iface_totals.tx_packets);
         rx_dropped_packets = rx_dropped_packets.saturating_add(iface_totals.rx_dropped_packets);
-        tx_dropped_packets = tx_dropped_packets.saturating_add(iface_totals.tx_dropped_packets);
+        tx_dropped_packets = tx_dropped_packets
+            .zip(iface_totals.tx_dropped_packets)
+            .map(|(total, iface)| total.saturating_add(iface));
     }
 
     Ok(NetworkTotals {

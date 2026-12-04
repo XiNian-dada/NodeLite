@@ -100,7 +100,7 @@ fn parses_network_totals_and_rates() {
     assert_eq!(totals.rx_packets, 20);
     assert_eq!(totals.tx_packets, 10);
     assert_eq!(totals.rx_dropped_packets, 2);
-    assert_eq!(totals.tx_dropped_packets, 1);
+    assert_eq!(totals.tx_dropped_packets, Some(1));
 
     let previous = super::NetworkSample {
         observed_at: Instant::now() - Duration::from_secs(2),
