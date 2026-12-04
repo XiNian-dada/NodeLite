@@ -21,6 +21,8 @@ overrides:
   source-map-js: 1.2.2
   postcss-selector-parser: 7.1.6
   nanoid: 3.3.18
+  # Why: jsdom pulls ws 8.21.0, which has high advisory GHSA-37g9-w4hg-h9qr; pin the patched 8.x release.
+  ws: ^8.23.0
 
 onlyBuiltDependencies:
   - esbuild
