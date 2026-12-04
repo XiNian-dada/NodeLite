@@ -7,7 +7,7 @@ import {
   NODE_CARD_HEIGHT,
   NODE_GRID_GAP,
 } from '@/lib/gridVirtualizer';
-import type { NodeListItem } from '@/api';
+import { nodeStatusKey } from '@/lib/map/projection';
 import { useNodesStore } from '@/stores/nodes';
 import NodeCard from './NodeCard.vue';
 
@@ -24,16 +24,10 @@ const sectionTop = ref(0);
 let scrollFrame: number | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
-function nodeStatus(node: NodeListItem): 'online' | 'latency' | 'offline' {
-  if (!node.online) return 'offline';
-  if (node.latency_ms != null && node.latency_ms >= 200) return 'latency';
-  return 'online';
-}
-
 const filteredNodes = computed(() => {
   const query = searchQuery.value.trim().toLowerCase();
   return nodesStore.nodes.filter((node) => {
-    if (statusFilter.value !== 'all' && nodeStatus(node) !== statusFilter.value) {
+    if (statusFilter.value !== 'all' && nodeStatusKey(node) !== statusFilter.value) {
       return false;
     }
     if (!query) return true;
