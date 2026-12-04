@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
 import { createApp, defineComponent, h } from 'vue';
 import { apiClient } from '@/api';
 import { makeSettings } from '@/api/__fixtures__/nodes';
@@ -67,6 +68,7 @@ async function mountDialog(
 
 describe('StepUpDialog', () => {
   beforeEach(() => {
+    setActivePinia(createPinia());
     vi.clearAllMocks();
     vi.mocked(apiClient.confirmSettings).mockResolvedValue({ ok: true, message: '' });
     vi.mocked(apiClient.confirmSettingsPasskeyStart).mockResolvedValue({

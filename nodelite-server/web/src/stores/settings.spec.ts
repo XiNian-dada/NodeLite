@@ -57,4 +57,18 @@ describe('useSettingsStore', () => {
     await first;
     expect(mockSettings).toHaveBeenCalledTimes(1);
   });
+
+  it('queues a forced refresh when called while a load is already in flight', async () => {
+    let resolveFirst: (v: ReturnType<typeof makeSettings>) => void = () => {};
+    mockSettings
+      .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce(makeSettings({ server_version: '2.0.0' }));
+    const store = useSettingsStore();
+    const first = store.load();
+    const forced = store.refresh({ force: true });
+    resolveFirst(makeSettings({ server_version: '1.0.0' }));
+    await Promise.all([first, forced]);
+    expect(mockSettings).toHaveBeenCalledTimes(2);
+    expect(store.data?.server_version).toBe('2.0.0');
+  });
 });

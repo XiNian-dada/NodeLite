@@ -1,14 +1,14 @@
 <script setup lang="ts">
-defineProps<{ state: 'ok' | 'error' | null; text: string }>();
+defineProps<{ state: 'ok' | 'error' | 'info' | null; text: string }>();
 </script>
 
 <template>
   <p
-    v-if="state && text"
+    v-if="(state && text) || text"
     class="settings-message"
-    :class="state"
+    :class="state ?? 'info'"
     data-test="settings-message"
-    role="status"
+    :role="state === 'error' ? 'alert' : 'status'"
   >
     {{ text }}
   </p>
@@ -21,6 +21,9 @@ defineProps<{ state: 'ok' | 'error' | null; text: string }>();
 }
 .settings-message.ok {
   color: var(--accent-green);
+}
+.settings-message.info {
+  color: var(--text-muted);
 }
 .settings-message.error {
   color: var(--accent-red);

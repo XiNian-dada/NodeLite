@@ -5,22 +5,29 @@ import { apiClient, type SettingsAuth } from '@/api';
 import { authenticatePasskey, supportsPasskeys } from '@/auth/passkey';
 import { finishStepUp } from '@/auth/stepUp';
 import { messageFromError } from '@/lib/apiError';
+import { useSettingsStore } from '@/stores/settings';
 import NativeDialog from './NativeDialog.vue';
 
 const { t } = useI18n();
 const titleId = useId();
 const formId = useId();
-const auth = ref<SettingsAuth | null>(null);
+const settingsStore = useSettingsStore();
+const auth = ref<SettingsAuth | null>(settingsStore.data?.auth ?? null);
+const loadingAuth = ref(false);
 const code = ref('');
 const password = ref('');
 const busy = ref(false);
 const error = ref('');
 
 onMounted(async () => {
+  if (auth.value) return;
+  loadingAuth.value = true;
   try {
     auth.value = (await apiClient.settings()).auth;
   } catch (cause) {
     error.value = messageFromError(cause, 'unknown');
+  } finally {
+    loadingAuth.value = false;
   }
 });
 
@@ -64,6 +71,9 @@ async function confirmPasskey(): Promise<void> {
     <section class="step-up__panel" data-test="step-up-dialog">
       <h2 :id="titleId">{{ t('settings.confirm.title') }}</h2>
       <p>{{ t('settings.confirm.note') }}</p>
+      <p v-if="loadingAuth && !auth" class="step-up__loading" data-test="step-up-loading">
+        {{ t('common.waiting_for_data') }}
+      </p>
       <form v-if="auth" :id="formId" @submit.prevent="confirmCode">
         <label>
           <span>{{

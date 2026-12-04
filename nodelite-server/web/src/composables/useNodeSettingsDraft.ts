@@ -164,9 +164,48 @@ export function useNodeSettingsDraft(nodeId: Ref<string>, t: NodeSettingsTransla
     return '—';
   });
 
-  watch(agent, (value) => syncDraftsFromAgent(value, serviceDraft, locationDraft), {
-    immediate: true,
-  });
+  let lastSyncedNodeId = '';
+  let serviceBaseline = '';
+  let locationBaseline = '';
+
+  function syncServiceFromAgent(value: SettingsAgentToken | undefined): void {
+    serviceDraft.serviceDate = dateInputValue(value?.service_expires_at);
+    serviceDraft.serviceUnlimited = value?.service_unlimited ?? false;
+    serviceDraft.renewalPrice = value?.renewal_price ?? '';
+    serviceDraft.trafficLimitGiB = gibInputValue(value?.traffic_limit_bytes);
+    serviceDraft.trafficAccounting = value?.traffic_accounting ?? 'bidirectional';
+    serviceDraft.trafficThrottleMbps = mbpsInputValue(value?.traffic_throttle_kbps);
+    serviceBaseline = JSON.stringify(serviceDraft);
+  }
+
+  function syncLocationFromAgent(value: SettingsAgentToken | undefined): void {
+    locationDraft.country = value?.location_override_country ?? '';
+    locationDraft.city = value?.location_override_city ?? '';
+    locationDraft.latitude =
+      value?.location_override_latitude == null ? '' : String(value.location_override_latitude);
+    locationDraft.longitude =
+      value?.location_override_longitude == null ? '' : String(value.location_override_longitude);
+    locationBaseline = JSON.stringify(locationDraft);
+  }
+
+  watch(
+    [nodeId, agent],
+    ([currentNodeId, value]) => {
+      if (currentNodeId !== lastSyncedNodeId) {
+        lastSyncedNodeId = currentNodeId;
+        syncServiceFromAgent(value);
+        syncLocationFromAgent(value);
+        return;
+      }
+      if (JSON.stringify(serviceDraft) === serviceBaseline) {
+        syncServiceFromAgent(value);
+      }
+      if (JSON.stringify(locationDraft) === locationBaseline) {
+        syncLocationFromAgent(value);
+      }
+    },
+    { immediate: true },
+  );
 
   async function saveServiceMetadata(): Promise<void> {
     resetMessage(serviceMessage);
@@ -195,8 +234,9 @@ export function useNodeSettingsDraft(nodeId: Ref<string>, t: NodeSettingsTransla
         traffic_accounting: serviceDraft.trafficAccounting,
         traffic_throttle_kbps: trafficThrottleKbps,
       });
-      await settingsStore.refresh();
+      await settingsStore.refresh({ force: true });
       serviceDraft.renewalPrice = renewalPrice;
+      serviceBaseline = JSON.stringify(serviceDraft);
       serviceMessage.state = 'ok';
       serviceMessage.text = resp.message || t('node.settings.service_meta_saved');
     } catch (e) {
@@ -233,13 +273,14 @@ export function useNodeSettingsDraft(nodeId: Ref<string>, t: NodeSettingsTransla
         latitude,
         longitude,
       });
-      await settingsStore.refresh();
+      await settingsStore.refresh({ force: true });
       locationDraft.country = country;
       locationDraft.city = city;
       if (clear) {
         locationDraft.latitude = '';
         locationDraft.longitude = '';
       }
+      locationBaseline = JSON.stringify(locationDraft);
       locationMessage.state = 'ok';
       locationMessage.text = resp.message || t('node.settings.location_saved');
     } catch (e) {
@@ -262,7 +303,7 @@ export function useNodeSettingsDraft(nodeId: Ref<string>, t: NodeSettingsTransla
     saving.value = true;
     try {
       const resp = await apiClient.refreshNodeToken(nodeId.value, {});
-      await settingsStore.refresh();
+      await settingsStore.refresh({ force: true });
       message.state = 'ok';
       message.text = resp.message || t('node.settings.token_refreshed');
     } catch (e) {
