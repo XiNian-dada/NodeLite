@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue';
+import { computed, reactive, ref, useId } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { InspectionSettingsView } from '@/api';
 import {
@@ -14,7 +14,33 @@ const inspection = defineModel<InspectionSettingsView>({ required: true });
 
 const { t } = useI18n();
 const titleId = useId();
+const formRef = ref<HTMLFormElement | null>(null);
 const showModal = ref(false);
+const local = reactive<InspectionSettingsView>({
+  enabled: false,
+  local_time: '09:00',
+  lookback_hours: 24,
+  delivery: [],
+  offline_grace_minutes: 10,
+  latency_warn_ms: 250,
+  cpu_warn_percent: 85,
+  memory_warn_percent: 85,
+});
+
+function openModal(): void {
+  Object.assign(local, { ...inspection.value, delivery: [...inspection.value.delivery] });
+  showModal.value = true;
+}
+
+function submitModal(): void {
+  if (formRef.value && !formRef.value.reportValidity()) return;
+  Object.assign(inspection.value, { ...local, delivery: [...local.delivery] });
+  showModal.value = false;
+}
+
+function cancelModal(): void {
+  showModal.value = false;
+}
 
 const summary = computed(() => {
   const delivery = inspection.value.delivery.length
@@ -62,7 +88,7 @@ const summary = computed(() => {
           type="button"
           class="btn btn--subtle btn--sm"
           data-test="open-inspection-config"
-          @click="showModal = true"
+          @click="openModal"
         >
           {{ t('alerts.channel.configure') }}
         </button>
@@ -70,7 +96,7 @@ const summary = computed(() => {
     </div>
 
     <!-- Configuration Modal Dialog -->
-    <NativeDialog v-if="showModal" :labelled-by="titleId" @close="showModal = false">
+    <NativeDialog v-if="showModal" :labelled-by="titleId" @close="cancelModal">
       <div class="modal-panel" data-test="inspection-modal">
         <header class="modal-head">
           <div class="modal-title-wrap">
@@ -83,22 +109,23 @@ const summary = computed(() => {
             type="button"
             class="modal-close-icon-btn"
             aria-label="Close"
-            @click="showModal = false"
+            data-test="inspection-modal-cancel"
+            @click="cancelModal"
           >
             ✕
           </button>
         </header>
 
-        <div class="form modal-form" data-test="inspection-form">
+        <form ref="formRef" class="form modal-form" data-test="inspection-form" @submit.prevent="submitModal">
           <div class="split">
             <label class="field">
               <span>{{ t('alerts.inspection.local_time') }}</span>
-              <input v-model="inspection.local_time" type="text" placeholder="09:00" data-test="inspection-local-time" />
+              <input v-model="local.local_time" type="text" placeholder="09:00" data-test="inspection-local-time" />
             </label>
             <label class="field">
               <span>{{ t('alerts.inspection.lookback_hours') }}</span>
               <input
-                v-model.number="inspection.lookback_hours"
+                v-model.number="local.lookback_hours"
                 type="number"
                 min="1"
                 :max="MAX_INSPECTION_LOOKBACK_HOURS"
@@ -108,13 +135,13 @@ const summary = computed(() => {
           </div>
           <div class="field">
             <span>{{ t('alerts.inspection.delivery') }}</span>
-            <DeliveryCheckboxes v-model="inspection.delivery" />
+            <DeliveryCheckboxes v-model="local.delivery" />
           </div>
           <div class="split">
             <label class="field">
               <span>{{ t('alerts.inspection.offline_grace_minutes') }}</span>
               <input
-                v-model.number="inspection.offline_grace_minutes"
+                v-model.number="local.offline_grace_minutes"
                 type="number"
                 min="1"
                 :max="MAX_INSPECTION_OFFLINE_GRACE_MINUTES"
@@ -124,7 +151,7 @@ const summary = computed(() => {
             <label class="field">
               <span>{{ t('alerts.inspection.latency_warn_ms') }}</span>
               <input
-                v-model.number="inspection.latency_warn_ms"
+                v-model.number="local.latency_warn_ms"
                 type="number"
                 min="1"
                 data-test="inspection-latency-warn"
@@ -135,7 +162,7 @@ const summary = computed(() => {
             <label class="field">
               <span>{{ t('alerts.inspection.cpu_warn_percent') }}</span>
               <input
-                v-model.number="inspection.cpu_warn_percent"
+                v-model.number="local.cpu_warn_percent"
                 type="number"
                 min="1"
                 max="100"
@@ -145,7 +172,7 @@ const summary = computed(() => {
             <label class="field">
               <span>{{ t('alerts.inspection.memory_warn_percent') }}</span>
               <input
-                v-model.number="inspection.memory_warn_percent"
+                v-model.number="local.memory_warn_percent"
                 type="number"
                 min="1"
                 max="100"
@@ -153,18 +180,25 @@ const summary = computed(() => {
               />
             </label>
           </div>
-        </div>
-
-        <footer class="modal-footer">
-          <button
-            type="button"
-            class="btn btn--primary btn--sm"
-            data-test="inspection-modal-close"
-            @click="showModal = false"
-          >
-            {{ t('alerts.modal.done') }}
-          </button>
-        </footer>
+          <footer class="modal-footer">
+            <button
+              type="button"
+              class="btn btn--subtle btn--sm"
+              data-test="inspection-modal-cancel-btn"
+              @click="cancelModal"
+            >
+              {{ t('agent_update.cancel') }}
+            </button>
+            <button
+              type="button"
+              class="btn btn--primary btn--sm"
+              data-test="inspection-modal-close"
+              @click="submitModal"
+            >
+              {{ t('alerts.modal.done') }}
+            </button>
+          </footer>
+        </form>
       </div>
     </NativeDialog>
   </article>
@@ -321,8 +355,10 @@ const summary = computed(() => {
 .modal-footer {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
   border-top: 1px solid var(--border-soft);
   padding-top: 12px;
+  margin-top: 4px;
 }
 
 .form {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue';
+import { computed, reactive, ref, useId, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { WebhookDraft } from '@/lib/alertsDraft';
 import NativeDialog from './NativeDialog.vue';
@@ -13,7 +13,31 @@ const webhook = defineModel<WebhookDraft>({ required: true });
 
 const { t } = useI18n();
 const titleId = useId();
+const formRef = ref<HTMLFormElement | null>(null);
 const showModal = ref(false);
+const local = reactive<WebhookDraft>({
+  enabled: false,
+  url: '',
+  send_resolved: true,
+  secret: '',
+  secret_configured: false,
+  clear_secret: false,
+});
+
+function openModal(): void {
+  Object.assign(local, webhook.value);
+  showModal.value = true;
+}
+
+function submitModal(): void {
+  if (formRef.value && !formRef.value.reportValidity()) return;
+  Object.assign(webhook.value, local);
+  showModal.value = false;
+}
+
+function cancelModal(): void {
+  showModal.value = false;
+}
 
 const summary = computed(() => webhook.value.url || t('settings.disabled'));
 
@@ -22,7 +46,7 @@ watch(
   () => webhook.value.enabled,
   (enabled, prev) => {
     if (enabled && !prev && !webhook.value.url) {
-      showModal.value = true;
+      openModal();
     }
   },
 );
@@ -62,7 +86,7 @@ watch(
           type="button"
           class="btn btn--subtle btn--sm"
           data-test="open-webhook-config"
-          @click="showModal = true"
+          @click="openModal"
         >
           {{ t('alerts.channel.configure') }}
         </button>
@@ -70,7 +94,7 @@ watch(
     </div>
 
     <!-- Configuration Modal Dialog -->
-    <NativeDialog v-if="showModal" :labelled-by="titleId" @close="showModal = false">
+    <NativeDialog v-if="showModal" :labelled-by="titleId" @close="cancelModal">
       <div class="modal-panel" data-test="webhook-modal">
         <header class="modal-head">
           <div class="modal-title-wrap">
@@ -83,48 +107,56 @@ watch(
             type="button"
             class="modal-close-icon-btn"
             aria-label="Close"
-            @click="showModal = false"
+            data-test="webhook-modal-cancel"
+            @click="cancelModal"
           >
             ✕
           </button>
         </header>
 
-        <div class="form modal-form" data-test="webhook-form">
+        <form ref="formRef" class="form modal-form" data-test="webhook-form" @submit.prevent="submitModal">
           <label class="field">
             <span>{{ t('alerts.webhook.url') }}</span>
-            <input v-model="webhook.url" type="text" data-test="webhook-url" />
+            <input v-model="local.url" type="text" data-test="webhook-url" />
           </label>
           <label class="field">
             <span>{{ t('alerts.webhook.secret') }}</span>
             <input
-              v-model="webhook.secret"
+              v-model="local.secret"
               type="password"
               autocomplete="new-password"
-              :placeholder="webhook.secret_configured ? t('alerts.secret.keep') : ''"
-              :disabled="webhook.clear_secret"
+              :placeholder="local.secret_configured ? t('alerts.secret.keep') : ''"
+              :disabled="local.clear_secret"
               data-test="webhook-secret"
             />
           </label>
           <label class="toggle">
-            <input v-model="webhook.clear_secret" type="checkbox" data-test="webhook-clear-secret" />
+            <input v-model="local.clear_secret" type="checkbox" data-test="webhook-clear-secret" />
             <span>{{ t('alerts.secret.clear') }}</span>
           </label>
           <label class="toggle">
-            <input v-model="webhook.send_resolved" type="checkbox" data-test="webhook-send-resolved" />
+            <input v-model="local.send_resolved" type="checkbox" data-test="webhook-send-resolved" />
             <span>{{ t('alerts.webhook.send_resolved') }}</span>
           </label>
-        </div>
-
-        <footer class="modal-footer">
-          <button
-            type="button"
-            class="btn btn--primary btn--sm"
-            data-test="webhook-modal-close"
-            @click="showModal = false"
-          >
-            {{ t('alerts.modal.done') }}
-          </button>
-        </footer>
+          <footer class="modal-footer">
+            <button
+              type="button"
+              class="btn btn--subtle btn--sm"
+              data-test="webhook-modal-cancel-btn"
+              @click="cancelModal"
+            >
+              {{ t('agent_update.cancel') }}
+            </button>
+            <button
+              type="button"
+              class="btn btn--primary btn--sm"
+              data-test="webhook-modal-close"
+              @click="submitModal"
+            >
+              {{ t('alerts.modal.done') }}
+            </button>
+          </footer>
+        </form>
       </div>
     </NativeDialog>
   </article>
@@ -289,8 +321,10 @@ watch(
 .modal-footer {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
   border-top: 1px solid var(--border-soft);
   padding-top: 12px;
+  margin-top: 4px;
 }
 
 .form {

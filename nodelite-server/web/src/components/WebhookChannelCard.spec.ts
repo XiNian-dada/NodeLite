@@ -22,6 +22,7 @@ const FAKE_DICT = {
     'alerts.channel.status_not_configured': 'Not configured',
     'alerts.modal.done': 'Done',
     'alerts.details': 'Details',
+    'agent_update.cancel': 'Cancel',
   },
   'zh-CN': {},
 };
@@ -68,17 +69,31 @@ describe('WebhookChannelCard', () => {
     expect(blankWrapper.find('[data-test="webhook-secret"]').attributes('placeholder')).toBe('');
   });
 
-  it('binds url + secret edits and the clear flag in modal', async () => {
+  it('commits url + clear flag only on confirm and rolls back on cancel', async () => {
     const webhook = reactive(viewToDraft(makeAlertSettingsView({ webhook: { enabled: true } })).webhook);
+    const originalUrl = webhook.url;
     const wrapper = mountCard(webhook);
     await wrapper.find('[data-test="open-webhook-config"]').trigger('click');
     expect(wrapper.find('[data-test="webhook-modal"]').exists()).toBe(true);
 
-    await wrapper.find('[data-test="webhook-url"]').setValue('https://hooks.example.com/y');
-    expect(webhook.url).toBe('https://hooks.example.com/y');
+    await wrapper.find('[data-test="webhook-url"]').setValue('https://hooks.example.com/discard');
     await wrapper.find('[data-test="webhook-clear-secret"]').setValue(true);
-    expect(webhook.clear_secret).toBe(true);
     expect(wrapper.find('[data-test="webhook-secret"]').attributes('disabled')).toBeDefined();
+    expect(webhook.url).toBe(originalUrl);
+    expect(webhook.clear_secret).toBe(false);
+
+    await wrapper.find('[data-test="webhook-modal-cancel-btn"]').trigger('click');
+    expect(wrapper.find('[data-test="webhook-modal"]').exists()).toBe(false);
+    expect(webhook.url).toBe(originalUrl);
+    expect(webhook.clear_secret).toBe(false);
+
+    await wrapper.find('[data-test="open-webhook-config"]').trigger('click');
+    await wrapper.find('[data-test="webhook-url"]').setValue('https://hooks.example.com/y');
+    await wrapper.find('[data-test="webhook-clear-secret"]').setValue(true);
+    await wrapper.find('[data-test="webhook-modal-close"]').trigger('click');
+    expect(wrapper.find('[data-test="webhook-modal"]').exists()).toBe(false);
+    expect(webhook.url).toBe('https://hooks.example.com/y');
+    expect(webhook.clear_secret).toBe(true);
   });
 
   it('collapses details while disabled and opens config modal', async () => {

@@ -27,6 +27,7 @@ const FAKE_DICT = {
     'alerts.channel.status_not_configured': 'Not configured',
     'alerts.modal.done': 'Done',
     'alerts.details': 'Details',
+    'agent_update.cancel': 'Cancel',
   },
   'zh-CN': {},
 };
@@ -71,7 +72,7 @@ describe('SmtpChannelCard', () => {
     expect(wrapper.find('[data-test="smtp-modal"]').exists()).toBe(false);
   });
 
-  it('binds enabled + password edits back into the draft slice', async () => {
+  it('commits edits to the draft slice only when confirmed, and discards on cancel', async () => {
     const smtp = reactive(viewToDraft(makeAlertSettingsView({ smtp: { enabled: false } })).smtp);
     const wrapper = mountCard(smtp);
     expect(wrapper.find('[data-test="smtp-collapsed"]').exists()).toBe(true);
@@ -84,23 +85,46 @@ describe('SmtpChannelCard', () => {
     await wrapper.find('[data-test="open-smtp-config"]').trigger('click');
     expect(wrapper.find('[data-test="smtp-form"]').exists()).toBe(true);
     await wrapper.find('[data-test="smtp-password"]').setValue('new-secret');
-    expect(smtp.password).toBe('new-secret');
+    expect(smtp.password).toBe('');
+
+    await wrapper.find('[data-test="smtp-modal-cancel-btn"]').trigger('click');
+    expect(wrapper.find('[data-test="smtp-modal"]').exists()).toBe(false);
+    expect(smtp.password).toBe('');
+
+    await wrapper.find('[data-test="open-smtp-config"]').trigger('click');
+    await wrapper.find('[data-test="smtp-password"]').setValue('confirmed-secret');
+    await wrapper.find('[data-test="smtp-modal-close"]').trigger('click');
+    expect(wrapper.find('[data-test="smtp-modal"]').exists()).toBe(false);
+    expect(smtp.password).toBe('confirmed-secret');
   });
 
-  it('clear-password disables the password input and sets the flag', async () => {
+  it('clear-password disables the password input and sets the flag on confirm', async () => {
     const smtp = reactive(viewToDraft(makeAlertSettingsView()).smtp);
     const wrapper = mountCard(smtp);
     await wrapper.find('[data-test="open-smtp-config"]').trigger('click');
     await wrapper.find('[data-test="smtp-clear-password"]').setValue(true);
-    expect(smtp.clear_password).toBe(true);
     expect(wrapper.find('[data-test="smtp-password"]').attributes('disabled')).toBeDefined();
+    expect(smtp.clear_password).toBe(false);
+    await wrapper.find('[data-test="smtp-modal-close"]').trigger('click');
+    expect(smtp.clear_password).toBe(true);
   });
 
-  it('edits recipients through CsvField', async () => {
+  it('edits recipients through CsvField on confirm', async () => {
     const smtp = reactive(viewToDraft(makeAlertSettingsView()).smtp);
     const wrapper = mountCard(smtp);
     await wrapper.find('[data-test="open-smtp-config"]').trigger('click');
     await wrapper.find('[data-test="smtp-recipients"]').setValue('a@x.com, b@x.com');
+    await wrapper.find('[data-test="smtp-modal-close"]').trigger('click');
     expect(smtp.recipients).toEqual(['a@x.com', 'b@x.com']);
+  });
+
+  it('blocks closing modal when port fails form validation', async () => {
+    const smtp = reactive(viewToDraft(makeAlertSettingsView()).smtp);
+    const wrapper = mountCard(smtp);
+    await wrapper.find('[data-test="open-smtp-config"]').trigger('click');
+    await wrapper.find('[data-test="smtp-port"]').setValue('70000');
+    await wrapper.find('[data-test="smtp-modal-close"]').trigger('click');
+    expect(wrapper.find('[data-test="smtp-modal"]').exists()).toBe(true);
+    expect(smtp.port).toBe(587);
   });
 });

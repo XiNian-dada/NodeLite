@@ -20,6 +20,7 @@ const FAKE_DICT = {
     'alerts.inspection.delivery': 'Delivery channels',
     'alerts.channel.configure': 'Configure',
     'alerts.modal.done': 'Done',
+    'agent_update.cancel': 'Cancel',
   },
   'zh-CN': {},
 };
@@ -47,26 +48,31 @@ describe('InspectionCard', () => {
     vi.unstubAllGlobals();
   });
 
-  it('binds numeric fields back as numbers in modal', async () => {
+  it('binds numeric fields back as numbers in modal on confirm and discards on cancel', async () => {
     const inspection = reactive(viewToDraft(makeAlertSettingsView()).inspection);
     const wrapper = mountCard(inspection);
     expect(wrapper.find('[data-test="open-inspection-config"]').exists()).toBe(true);
 
-    // Open modal
+    // Open modal and cancel without saving
     await wrapper.find('[data-test="open-inspection-config"]').trigger('click');
     expect(wrapper.find('[data-test="inspection-modal"]').exists()).toBe(true);
-
     expect(wrapper.find('[data-test="inspection-lookback"]').attributes('max')).toBe('336');
     expect(wrapper.find('[data-test="inspection-offline-grace"]').attributes('max')).toBe('20160');
-    await wrapper.find('[data-test="inspection-lookback"]').setValue('48');
-    expect(inspection.lookback_hours).toBe(48);
-    expect(typeof inspection.lookback_hours).toBe('number');
-    await wrapper.find('[data-test="inspection-cpu-warn"]').setValue('70');
-    expect(inspection.cpu_warn_percent).toBe(70);
+    await wrapper.find('[data-test="inspection-lookback"]').setValue('72');
+    expect(inspection.lookback_hours).toBe(24);
+    await wrapper.find('[data-test="inspection-modal-cancel-btn"]').trigger('click');
+    expect(wrapper.find('[data-test="inspection-modal"]').exists()).toBe(false);
+    expect(inspection.lookback_hours).toBe(24);
 
-    // Close modal
+    // Open modal again and confirm
+    await wrapper.find('[data-test="open-inspection-config"]').trigger('click');
+    await wrapper.find('[data-test="inspection-lookback"]').setValue('48');
+    await wrapper.find('[data-test="inspection-cpu-warn"]').setValue('70');
     await wrapper.find('[data-test="inspection-modal-close"]').trigger('click');
     expect(wrapper.find('[data-test="inspection-modal"]').exists()).toBe(false);
+    expect(inspection.lookback_hours).toBe(48);
+    expect(typeof inspection.lookback_hours).toBe('number');
+    expect(inspection.cpu_warn_percent).toBe(70);
   });
 
   it('toggles delivery channels through DeliveryCheckboxes in modal', async () => {
@@ -76,6 +82,8 @@ describe('InspectionCard', () => {
     const wrapper = mountCard(inspection);
     await wrapper.find('[data-test="open-inspection-config"]').trigger('click');
     await wrapper.find('[data-test="delivery-webhook"]').setValue(true);
+    expect(inspection.delivery).toEqual(['smtp']);
+    await wrapper.find('[data-test="inspection-modal-close"]').trigger('click');
     expect(inspection.delivery).toEqual(['smtp', 'webhook']);
   });
 
