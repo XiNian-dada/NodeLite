@@ -306,7 +306,6 @@ watch([geojson, theme], repaint);
   height: 9px;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  outline: none;
   box-shadow:
     0 0 0 3px var(--map-dot-ring),
     0 0 18px currentColor;
@@ -335,6 +334,10 @@ watch([geojson, theme], repaint);
 .map-dot:hover,
 .map-dot:focus-visible {
   z-index: 3;
+}
+.map-dot:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 3px;
 }
 .map-dot::after {
   content: '';

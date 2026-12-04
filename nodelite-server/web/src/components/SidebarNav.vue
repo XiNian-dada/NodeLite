@@ -34,6 +34,7 @@ const route = useRoute();
     <RouterLink
       class="nav-button"
       :class="{ active: route.path === '/settings' }"
+      :aria-current="route.path === '/settings' ? 'page' : undefined"
       to="/settings"
       :title="$t('index.nav.settings')"
       :aria-label="$t('index.nav.settings')"
@@ -57,6 +58,7 @@ const route = useRoute();
     <RouterLink
       class="nav-button"
       :class="{ active: route.path === '/alerts' }"
+      :aria-current="route.path === '/alerts' ? 'page' : undefined"
       to="/alerts"
       :title="$t('index.nav.alerts')"
       :aria-label="$t('index.nav.alerts')"
@@ -80,6 +82,7 @@ const route = useRoute();
     <RouterLink
       class="nav-button"
       :class="{ active: route.path === '/logs' }"
+      :aria-current="route.path === '/logs' ? 'page' : undefined"
       to="/logs"
       :title="$t('index.nav.logs')"
       :aria-label="$t('index.nav.logs')"
@@ -105,6 +108,7 @@ const route = useRoute();
       <RouterLink
         class="nav-button avatar-button"
         :class="{ active: route.path === '/account' }"
+        :aria-current="route.path === '/account' ? 'page' : undefined"
         to="/account"
         :title="$t('index.nav.account')"
         :aria-label="$t('index.nav.account')"
@@ -140,6 +144,7 @@ const route = useRoute();
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
 }
 .brand {
   width: 58px;

@@ -86,6 +86,7 @@ describe('SidebarNav', () => {
 
     const settings = wrapper.find('[data-test="nav-settings"]');
     expect(settings.attributes('disabled')).toBeUndefined();
+    expect(settings.attributes('aria-current')).toBe('page');
     expect(settings.classes()).toContain('active');
   });
 
@@ -97,6 +98,7 @@ describe('SidebarNav', () => {
 
     const account = wrapper.find('[data-test="nav-account"]');
     expect(account.attributes('disabled')).toBeUndefined();
+    expect(account.attributes('aria-current')).toBe('page');
     expect(account.classes()).toContain('active');
   });
 
@@ -108,6 +110,7 @@ describe('SidebarNav', () => {
 
     const alerts = wrapper.find('[data-test="nav-alerts"]');
     expect(alerts.attributes('disabled')).toBeUndefined();
+    expect(alerts.attributes('aria-current')).toBe('page');
     expect(alerts.classes()).toContain('active');
   });
 });

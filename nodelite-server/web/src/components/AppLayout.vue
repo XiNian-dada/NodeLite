@@ -196,6 +196,7 @@ const localeLabels: Record<SupportedLocale, string> = {
   background: var(--bg-card);
 }
 .lang-select {
+  height: 40px;
   background: var(--bg-card);
   color: var(--text-secondary);
   border: 1px solid var(--border-soft);
@@ -272,6 +273,9 @@ const localeLabels: Record<SupportedLocale, string> = {
 }
 
 @media (max-width: 700px) {
+  .app {
+    grid-template-columns: 58px minmax(0, 1fr);
+  }
   .main {
     padding: 18px 12px 32px;
   }
