@@ -1,10 +1,24 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { SettingsResponse } from '@/api';
 
 const props = defineProps<{ settings: SettingsResponse }>();
 const { t } = useI18n();
+const copiedWhich = ref<'server' | 'agent' | null>(null);
+
+async function copyUpgrade(which: 'server' | 'agent', command: string): Promise<void> {
+  if (!command || !navigator.clipboard) return;
+  try {
+    await navigator.clipboard.writeText(command);
+    copiedWhich.value = which;
+    window.setTimeout(() => {
+      if (copiedWhich.value === which) copiedWhich.value = null;
+    }, 2000);
+  } catch {
+    /* clipboard unavailable */
+  }
+}
 
 const rows = computed(() => [
   { label: t('settings.ops.config'), value: props.settings.config_path },
@@ -26,9 +40,29 @@ const rows = computed(() => [
         <span class="kv__value">{{ row.value }}</span>
       </template>
     </div>
-    <p class="note">{{ t('settings.ops.server_upgrade') }}</p>
+    <div class="code-head">
+      <p class="note">{{ t('settings.ops.server_upgrade') }}</p>
+      <button
+        type="button"
+        class="btn btn--subtle btn--sm"
+        data-test="ops-copy-server"
+        @click="copyUpgrade('server', settings.updates.server_upgrade_command)"
+      >
+        {{ copiedWhich === 'server' ? t('settings.install.copied') : t('settings.install.copy') }}
+      </button>
+    </div>
     <pre class="code">{{ settings.updates.server_upgrade_command }}</pre>
-    <p class="note">{{ t('settings.ops.agent_upgrade') }}</p>
+    <div class="code-head">
+      <p class="note">{{ t('settings.ops.agent_upgrade') }}</p>
+      <button
+        type="button"
+        class="btn btn--subtle btn--sm"
+        data-test="ops-copy-agent"
+        @click="copyUpgrade('agent', settings.updates.agent_upgrade_command)"
+      >
+        {{ copiedWhich === 'agent' ? t('settings.install.copied') : t('settings.install.copy') }}
+      </button>
+    </div>
     <pre class="code">{{ settings.updates.agent_upgrade_command }}</pre>
   </article>
 </template>
@@ -68,6 +102,16 @@ const rows = computed(() => [
   text-align: right;
   word-break: break-all;
   font-variant-numeric: tabular-nums;
+}
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+.code-head .note {
+  margin: 0;
 }
 .note {
   color: var(--text-muted);

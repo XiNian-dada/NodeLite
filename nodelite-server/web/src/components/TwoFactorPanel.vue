@@ -15,8 +15,23 @@ const { t } = useI18n();
 
 const pending = ref<TwoFactorSetupResponse | null>(null);
 const busy = ref(false);
+const copiedSecret = ref(false);
 const message = reactive<{ state: 'ok' | 'error' | null; text: string }>({ state: null, text: '' });
 const form = reactive({ currentPassword: '', code: '' });
+
+async function copySecret(): Promise<void> {
+  const secret = pending.value?.secret;
+  if (!secret || !navigator.clipboard) return;
+  try {
+    await navigator.clipboard.writeText(secret);
+    copiedSecret.value = true;
+    window.setTimeout(() => {
+      copiedSecret.value = false;
+    }, 2000);
+  } catch {
+    /* clipboard unavailable */
+  }
+}
 
 const mode = computed<'enabled' | 'idle' | 'pending-setup'>(() => {
   if (props.auth.two_factor_enabled) return 'enabled';
@@ -140,7 +155,17 @@ async function disable(): Promise<void> {
       <p class="note">{{ t('settings.security.setup_note') }}</p>
       <!-- eslint-disable-next-line vue/no-v-html -- qr_svg is a server-generated QR SVG from our own /api/settings/2fa/start, not user input -->
       <div class="qr" data-test="totp-qr" v-html="pending!.qr_svg" />
-      <code class="secret" data-test="totp-secret">{{ pending!.secret }}</code>
+      <div class="secret-row">
+        <code class="secret" data-test="totp-secret">{{ pending!.secret }}</code>
+        <button
+          type="button"
+          class="btn btn--subtle btn--sm"
+          data-test="copy-totp-secret"
+          @click="copySecret"
+        >
+          {{ copiedSecret ? t('settings.install.copied') : t('settings.install.copy') }}
+        </button>
+      </div>
       <form data-test="enable-2fa-form" @submit.prevent="enable">
         <ReauthFields
           v-model:current-password="form.currentPassword"
@@ -192,6 +217,13 @@ async function disable(): Promise<void> {
   height: 100%;
   display: block;
 }
+.secret-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
 .secret {
   display: inline-block;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -199,7 +231,6 @@ async function disable(): Promise<void> {
   background: var(--bg-card-soft);
   border-radius: 6px;
   padding: 6px 8px;
-  margin-bottom: 12px;
   word-break: break-all;
 }
 form {

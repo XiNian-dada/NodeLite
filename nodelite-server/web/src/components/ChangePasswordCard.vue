@@ -18,6 +18,7 @@ const busy = ref(false);
 // Reveal the new-password field after generating so the user can read/copy
 // the value before the post-submit redirect to /logout-and-reauth.
 const revealNew = ref(false);
+const copiedNew = ref(false);
 // On success the page navigates away after a short delay; keep the submit
 // disabled through that window so a double-click can't fire a stale retry.
 const leaving = ref(false);
@@ -25,6 +26,20 @@ const leaving = ref(false);
 function suggest(): void {
   form.new_password = generatePassword();
   revealNew.value = true;
+  copiedNew.value = false;
+}
+
+async function copyNewPassword(): Promise<void> {
+  if (!form.new_password || !navigator.clipboard) return;
+  try {
+    await navigator.clipboard.writeText(form.new_password);
+    copiedNew.value = true;
+    window.setTimeout(() => {
+      copiedNew.value = false;
+    }, 2000);
+  } catch {
+    /* clipboard unavailable */
+  }
 }
 
 /** Drop the client session and bounce to reauth (same as logout). */
@@ -93,6 +108,15 @@ async function submit(): Promise<void> {
       <div class="actions">
         <button type="button" class="btn" data-test="password-generate" @click="suggest">
           {{ t('settings.password.generate') }}
+        </button>
+        <button
+          v-if="form.new_password"
+          type="button"
+          class="btn"
+          data-test="password-copy"
+          @click="copyNewPassword"
+        >
+          {{ copiedNew ? t('settings.install.copied') : t('settings.install.copy') }}
         </button>
         <button type="submit" class="btn btn--primary" :disabled="busy || leaving" data-test="password-submit">
           {{ t('settings.password.submit') }}

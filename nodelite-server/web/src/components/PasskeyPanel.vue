@@ -15,6 +15,9 @@ const { t, locale } = useI18n();
 const adding = ref(false);
 const busy = ref(false);
 const deletingId = ref<string | null>(null);
+const deletingLabel = computed(
+  () => props.auth.passkeys.find((item) => item.id === deletingId.value)?.label ?? '',
+);
 const label = ref('');
 const message = reactive<{ state: 'ok' | 'error' | null; text: string }>({ state: null, text: '' });
 
@@ -171,7 +174,9 @@ async function remove(): Promise<void> {
         data-test="remove-passkey-form"
         @submit.prevent="remove"
       >
-        <p class="note">{{ t('settings.passkeys.remove_note') }}</p>
+        <p class="note">
+          <strong v-if="deletingLabel">{{ deletingLabel }} — </strong>{{ t('settings.passkeys.remove_note') }}
+        </p>
         <div class="actions">
           <button
             type="submit"

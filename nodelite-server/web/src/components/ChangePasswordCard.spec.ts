@@ -23,6 +23,8 @@ const FAKE_DICT = {
     'settings.password.saving': 'Updating…',
     'settings.password.saved': 'Password updated. Please sign in again.',
     'settings.password.failed': 'Failed: {error}',
+    'settings.install.copy': 'Copy',
+    'settings.install.copied': 'Copied',
   },
   'zh-CN': {},
 };
@@ -71,6 +73,7 @@ describe('ChangePasswordCard', () => {
     expect(input.value.length).toBeGreaterThanOrEqual(8);
     // revealed so the user can read/copy before the post-submit redirect
     expect(field.attributes('type')).toBe('text');
+    expect(wrapper.find('[data-test="password-copy"]').exists()).toBe(true);
   });
 
   it('on success: clears the auth timestamp and navigates to logout-and-reauth', async () => {
