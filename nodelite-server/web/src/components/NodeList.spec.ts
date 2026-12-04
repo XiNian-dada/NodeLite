@@ -183,4 +183,29 @@ describe('NodeList', () => {
 
     expect(wrapper.findComponent(RouterLinkStub).props('to')).toBe('/nodes/srv%201');
   });
+
+  it('filters nodes by search query and status filter', async () => {
+    const wrapper = await mountList([
+      makeNode({
+        identity: { node_id: 'hk-1', node_label: 'Hong Kong', hostname: 'hk', tags: ['edge'] },
+        online: true,
+        latency_ms: 25,
+      }),
+      makeNode({
+        identity: { node_id: 'us-1', node_label: 'Los Angeles', hostname: 'us', tags: ['core'] },
+        online: false,
+        latency_ms: null,
+      }),
+    ]);
+
+    await wrapper.find('[data-test="node-filter-offline"]').trigger('click');
+    expect(wrapper.findAll('[data-test="node-card"]')).toHaveLength(1);
+    expect(wrapper.find('[data-test="node-card"]').attributes('data-node-id')).toBe('us-1');
+
+    await wrapper.find('[data-test="node-search-input"]').setValue('nonexistent');
+    expect(wrapper.find('[data-test="node-list-no-match"]').exists()).toBe(true);
+
+    await wrapper.find('[data-test="node-filter-reset"]').trigger('click');
+    expect(wrapper.findAll('[data-test="node-card"]')).toHaveLength(2);
+  });
 });
