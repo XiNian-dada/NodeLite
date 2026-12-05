@@ -33,12 +33,19 @@ impl ProbeBudget {
     }
 
     fn acquire(self: &Arc<Self>) -> Option<ProbePermit> {
-        let acquired = self
-            .active
-            .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |active| {
-                (active < self.limit).then_some(active + 1)
-            });
-        acquired.ok().map(|_| ProbePermit(Arc::clone(self)))
+        let mut active = self.active.load(Ordering::Relaxed);
+        while active < self.limit {
+            match self.active.compare_exchange_weak(
+                active,
+                active + 1,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return Some(ProbePermit(Arc::clone(self))),
+                Err(current) => active = current,
+            }
+        }
+        None
     }
 }
 

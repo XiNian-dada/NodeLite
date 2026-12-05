@@ -1483,7 +1483,6 @@ version = "0.1.0"
 dependencies = [
  "base32",
  "flate2",
- "http",
  "ipnet",
  "jiff",
  "serde",
