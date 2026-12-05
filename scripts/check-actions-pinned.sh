@@ -3,7 +3,7 @@ set -eu
 
 found=0
 
-for file in .forgejo/workflows/*.yml .forgejo/workflows/*.yaml .github/legacy-workflows/*.yml .github/legacy-workflows/*.yaml; do
+for file in .forgejo/workflows/*.yml .forgejo/workflows/*.yaml .github/workflows/*.yml .github/workflows/*.yaml .github/legacy-workflows/*.yml .github/legacy-workflows/*.yaml; do
   if [ ! -e "$file" ]; then
     continue
   fi

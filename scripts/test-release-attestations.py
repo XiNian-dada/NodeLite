@@ -28,10 +28,17 @@ with tempfile.TemporaryDirectory(prefix="nodelite-attest-test-") as directory:
         no_tag = subprocess.run(["sh", "-c", code.replace("candidate v1.2.3", "candidate ''")], env=dict(env, GH_RESULT="0"), capture_output=True)
         assert no_tag.returncode != 0
     assert len(set(functions)) == 1, "standalone verification policy drifted"
-workflow = (root / ".github/legacy-workflows/release.yml").read_text()
-assert workflow.index("- name: Attest release asset provenance") < workflow.index("- name: Create or update GitHub release")
+workflow = (root / ".github/workflows/release.yml").read_text()
+assert workflow.index("- name: Attest release asset provenance") < workflow.index("- name: Create GitHub draft")
 assert "subject-path: publish/*" in workflow
 assert 'if [ "$SOURCE_REF" != "refs/tags/$RELEASE_TAG" ]' in workflow
 assert "id-token: write" in workflow and "attestations: write" in workflow
 assert "continue-on-error" not in workflow[workflow.index("- name: Attest release asset provenance"):]
+assert "push:" not in workflow.split("permissions:", 1)[0]
+assert "confirm_public_release" in workflow
+assert "--draft" in workflow[workflow.index("gh release create"):]
+assert "--verify-tag" in workflow[workflow.index("gh release create"):]
+assert "--latest=false" in workflow and "release_flags+=(--latest)" in workflow
+assert "gh release edit" not in workflow and "gh release upload" not in workflow
+assert "--clobber" not in workflow
 print("release attestation policy and failure closure passed")
