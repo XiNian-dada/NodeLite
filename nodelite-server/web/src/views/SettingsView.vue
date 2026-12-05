@@ -98,7 +98,11 @@ const summaryTiles = computed(() => {
             :settings="store.data"
             @created="store.refresh({ force: true })"
           />
-          <ServerUpdateCard class="settings__card" :settings="store.data" />
+          <ServerUpdateCard
+            class="settings__card"
+            :settings="store.data"
+            @updated="store.refresh({ force: true })"
+          />
           <OpsCard class="settings__card" :settings="store.data" />
         </div>
         <TokenTable

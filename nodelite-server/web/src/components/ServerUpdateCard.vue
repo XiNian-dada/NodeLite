@@ -4,12 +4,18 @@ import { useI18n } from 'vue-i18n';
 import type { SettingsResponse } from '@/api';
 import { apiClient } from '@/api';
 import { ApiAbortError } from '@/api/client';
-import { isNewerVersion, isStableVersionTag, normalizeVersionTag } from '@/lib/version';
+import {
+  compareVersions,
+  isNewerVersion,
+  isStableVersionTag,
+  normalizeVersionTag,
+} from '@/lib/version';
 import { messageFromError } from '@/lib/apiError';
 import SettingsMessage from './SettingsMessage.vue';
 import UpdateConsoleModal from './UpdateConsoleModal.vue';
 
 const props = defineProps<{ settings: SettingsResponse }>();
+const emit = defineEmits<{ updated: [] }>();
 const { t } = useI18n();
 
 const updateMode = ref<'stable' | 'test'>('stable');
@@ -34,12 +40,21 @@ function githubReleasesUrl(): string | null {
   return `${repo.replace('https://github.com/', 'https://api.github.com/repos/')}/releases?per_page=100`;
 }
 
+function compareReleasesDescending(left: GithubRelease, right: GithubRelease): number {
+  const versionOrder = compareVersions(right.tag_name ?? '', left.tag_name ?? '');
+  if (versionOrder !== 0) return versionOrder;
+  const leftTime = Date.parse(left.published_at ?? '');
+  const rightTime = Date.parse(right.published_at ?? '');
+  return Number.isFinite(leftTime) && Number.isFinite(rightTime) ? rightTime - leftTime : 0;
+}
+
 function latestStableReleaseTag(releases: GithubRelease[]): string | null {
-  const release = releases.find(
+  const candidates = releases.filter(
     (candidate) =>
       !candidate.draft && !candidate.prerelease && isStableVersionTag(candidate.tag_name ?? ''),
   );
-  return release?.tag_name ? normalizeVersionTag(release.tag_name) : null;
+  candidates.sort(compareReleasesDescending);
+  return candidates[0]?.tag_name ? normalizeVersionTag(candidates[0].tag_name) : null;
 }
 
 function latestTestReleaseTag(releases: GithubRelease[]): string | null {
@@ -49,11 +64,7 @@ function latestTestReleaseTag(releases: GithubRelease[]): string | null {
       candidate.prerelease &&
       /^v?\d+(?:\.\d+){2,}-[0-9A-Za-z.-]+$/.test(candidate.tag_name ?? ''),
   );
-  candidates.sort((left, right) => {
-    const leftTime = Date.parse(left.published_at ?? '');
-    const rightTime = Date.parse(right.published_at ?? '');
-    return Number.isFinite(leftTime) && Number.isFinite(rightTime) ? rightTime - leftTime : 0;
-  });
+  candidates.sort(compareReleasesDescending);
   return candidates[0]?.tag_name ?? null;
 }
 
@@ -79,14 +90,7 @@ async function checkForUpdate(): Promise<void> {
       updateMode.value === 'test'
         ? latestTestReleaseTag(releases)
         : latestStableReleaseTag(releases);
-    const available =
-      updateMode.value === 'test'
-        ? latest &&
-          normalizeVersionTag(latest) !== normalizeVersionTag(props.settings.server_version)
-        : latest &&
-          (isNewerVersion(latest, props.settings.server_version) ||
-            (!isStableVersionTag(props.settings.server_version) &&
-              normalizeVersionTag(props.settings.server_version).startsWith(`${latest}-`)));
+    const available = Boolean(latest && isNewerVersion(latest, props.settings.server_version));
     if (available) {
       checkMsg.state = 'ok';
       checkMsg.text = t('settings.version.update_available', { version: latest });
@@ -125,6 +129,15 @@ async function submitUpdate(): Promise<void> {
     const mode = updateMode.value;
     const releaseTag = mode === 'test' ? latestTestReleaseTag(await fetchReleases()) : null;
     if (mode === 'test' && !releaseTag) throw new Error(t('settings.version.no_test_release'));
+    if (
+      mode === 'test' &&
+      releaseTag &&
+      !isNewerVersion(releaseTag, props.settings.server_version)
+    ) {
+      updateMsg.state = 'ok';
+      updateMsg.text = t('settings.version.up_to_date', { version: props.settings.server_version });
+      return;
+    }
     const res = await apiClient.updateServer(
       mode === 'test' ? { mode, release_tag: releaseTag! } : { mode },
     );
@@ -132,11 +145,7 @@ async function submitUpdate(): Promise<void> {
     updateMsg.text = res.ok ? t('settings.version.update_started') : res.message;
     if (res.ok) {
       await openUpdateConsole(false);
-      updateConsole.value?.reset();
-      updateConsole.value?.appendLine(`[client] ${t('settings.version.update_started')}`);
-      updateConsole.value?.setStatus('running', t('settings.version.console_status_running'));
-      updateConsole.value?.setMeta(t('settings.version.console_connecting'));
-      void updateConsole.value?.fetchLog({ reset: true });
+      updateConsole.value?.startUpdateSession(res.log_offset);
     }
   } catch (e) {
     if (e instanceof ApiAbortError) {
@@ -217,7 +226,12 @@ async function submitUpdate(): Promise<void> {
       </button>
       <SettingsMessage :state="updateMsg.state" :text="updateMsg.text" />
     </form>
-    <UpdateConsoleModal ref="updateConsole" :open="consoleOpen" @close="consoleOpen = false" />
+    <UpdateConsoleModal
+      ref="updateConsole"
+      :open="consoleOpen"
+      @close="consoleOpen = false"
+      @finished="(exitCode) => exitCode === 0 && emit('updated')"
+    />
   </article>
 </template>
 

@@ -33,6 +33,7 @@ import type {
   ServerUpdateLogResponse,
   StartPasskeyRegistrationRequest,
   StartServerUpdateRequest,
+  StartServerUpdateResponse,
   TwoFactorSetupResponse,
   UpdateNodeLocationOverrideRequest,
   UpdateAlertSettingsRequest,
@@ -86,6 +87,7 @@ export type {
   SettingsActionResponse,
   StartPasskeyRegistrationRequest,
   StartServerUpdateRequest,
+  StartServerUpdateResponse,
   SettingsAgentToken,
   SettingsAuth,
   SettingsResponse,
@@ -164,7 +166,7 @@ export const apiClient = {
   startAgentUpdate: (id: string) =>
     postJson<AgentUpdateView>(`/api/settings/agents/${encodeURIComponent(id)}/update`, {}),
   updateServer: (body: StartServerUpdateRequest) =>
-    postJson<SettingsActionResponse>('/api/settings/update/server', body),
+    postJson<StartServerUpdateResponse>('/api/settings/update/server', body),
   serverUpdateLog: (offset = 0) => {
     const params = new URLSearchParams({ offset: String(offset) });
     return api<ServerUpdateLogResponse>(`/api/settings/update/server/log?${params.toString()}`);

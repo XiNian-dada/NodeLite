@@ -130,9 +130,12 @@ describe('ServerUpdateCard', () => {
       setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), 10_000);
       return controller.signal;
     });
-    fetchMock.mockImplementation((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
-    }));
+    fetchMock.mockImplementation(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        }),
+    );
     const button = wrapper.find('[data-test="check-update"]');
     await button.trigger('click');
     expect(button.attributes('disabled')).toBeDefined();
@@ -250,16 +253,132 @@ describe('ServerUpdateCard', () => {
     expect(mockUpdate).toHaveBeenCalledWith({ mode: 'test', release_tag: 'v2.4.0-rc.2' });
   });
 
-  it('chooses the most recently published test release even when the API list is out of order', async () => {
+  it('chooses the highest SemVer test release even when an older branch was published later', async () => {
     mockUpdate.mockResolvedValueOnce({ ok: true, message: '' });
     const wrapper = await mountCard({}, [
       { tag_name: 'v2.4.0-rc.1', prerelease: true, published_at: '2026-01-01T00:00:00Z' },
       { tag_name: 'v2.4.0-rc.2', prerelease: true, published_at: '2026-01-02T00:00:00Z' },
+      { tag_name: 'v2.3.5-rc.1', prerelease: true, published_at: '2026-01-05T00:00:00Z' },
     ]);
     await wrapper.find('[data-test="server-update-mode"]').setValue('test');
     await wrapper.find('[data-test="server-update-form"]').trigger('submit');
     await flushPromises();
     expect(mockUpdate).toHaveBeenCalledWith({ mode: 'test', release_tag: 'v2.4.0-rc.2' });
+  });
+
+  it('does not offer or trigger a downgrade in test mode when running a newer RC or stable release', async () => {
+    const wrapper = await mountCard({ server_version: '3.1.0-rc.9' }, [
+      { tag_name: 'v3.1.0-rc.1', prerelease: true, published_at: '2026-01-02T00:00:00Z' },
+    ]);
+    await wrapper.find('[data-test="server-update-mode"]').setValue('test');
+    await wrapper.find('[data-test="check-update"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-test="settings-message"]').text()).toContain(
+      'Up to date: 3.1.0-rc.9',
+    );
+
+    await wrapper.find('[data-test="server-update-form"]').trigger('submit');
+    await flushPromises();
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(
+      wrapper.find('[data-test="server-update-form"] [data-test="settings-message"]').text(),
+    ).toContain('Up to date: 3.1.0-rc.9');
+  });
+
+  it('does not offer a test prerelease of the same version when already on stable', async () => {
+    const wrapper = await mountCard({ server_version: '3.1.0' }, [
+      { tag_name: 'v3.1.0-rc.9', prerelease: true },
+    ]);
+    await wrapper.find('[data-test="server-update-mode"]').setValue('test');
+    await wrapper.find('[data-test="check-update"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-test="settings-message"]').text()).toContain('Up to date: 3.1.0');
+  });
+
+  it('starts streaming from server log_offset, joins chunks cleanly, stops polling, and emits updated', async () => {
+    vi.useFakeTimers();
+    try {
+      mockUpdate.mockResolvedValueOnce({ ok: true, message: '', log_offset: 120 });
+      mockUpdateLog
+        .mockResolvedValueOnce({
+          exists: true,
+          offset: 120,
+          next_offset: 120,
+          text: '',
+        })
+        .mockResolvedValueOnce({
+          exists: true,
+          offset: 120,
+          next_offset: 165,
+          text: 'nodelite-update: started at 2026-12-05T06:00:00Z\ndownloading ',
+        })
+        .mockResolvedValueOnce({
+          exists: true,
+          offset: 165,
+          next_offset: 230,
+          text: 'release\nnodelite-update: finished exit=0 at 2026-12-05T06:00:05Z\n',
+        });
+
+      const wrapper = await mountCard();
+      await wrapper.find('[data-test="server-update-form"]').trigger('submit');
+      await flushPromises();
+      expect(mockUpdateLog).toHaveBeenNthCalledWith(1, 120);
+      expect(wrapper.find('[data-test="update-console-status"]').text()).toBe('Streaming');
+      expect(wrapper.emitted('updated')).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(1500);
+      await flushPromises();
+      expect(mockUpdateLog).toHaveBeenNthCalledWith(2, 120);
+      expect(wrapper.find('[data-test="update-console-status"]').text()).toBe('Streaming');
+
+      await vi.advanceTimersByTimeAsync(1500);
+      await flushPromises();
+      expect(mockUpdateLog).toHaveBeenNthCalledWith(3, 165);
+      expect(wrapper.find('[data-test="update-console-status"]').text()).toBe('Completed');
+      expect(wrapper.find('[data-test="update-console-log"]').text()).toContain(
+        'downloading release\nnodelite-update: finished exit=0',
+      );
+      expect(wrapper.emitted('updated')).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await flushPromises();
+      expect(mockUpdateLog).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a previous run finished marker when starting an update without log_offset', async () => {
+    vi.useFakeTimers();
+    try {
+      mockUpdate.mockResolvedValueOnce({ ok: true, message: '' });
+      mockUpdateLog
+        .mockResolvedValueOnce({
+          exists: true,
+          offset: 0,
+          next_offset: 95,
+          text: 'nodelite-update: started at 2026-12-04T06:00:00Z\nnodelite-update: finished exit=0 at 2026-12-04T06:00:05Z\n',
+        })
+        .mockResolvedValueOnce({
+          exists: true,
+          offset: 95,
+          next_offset: 190,
+          text: 'nodelite-update: started at 2026-12-05T06:00:00Z\nnodelite-update: finished exit=0 at 2026-12-05T06:00:05Z\n',
+        });
+
+      const wrapper = await mountCard();
+      await wrapper.find('[data-test="server-update-form"]').trigger('submit');
+      await flushPromises();
+      expect(wrapper.find('[data-test="update-console-status"]').text()).toBe('Streaming');
+      expect(wrapper.emitted('updated')).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(1500);
+      await flushPromises();
+      expect(wrapper.find('[data-test="update-console-status"]').text()).toBe('Completed');
+      expect(wrapper.emitted('updated')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('opens the update console and fetches existing log output', async () => {
@@ -281,20 +400,30 @@ describe('ServerUpdateCard', () => {
     { exitCode: 0, status: 'Completed', className: 'update-console__status--success' },
     { exitCode: 1, status: 'Failed', className: 'update-console__status--error' },
   ])(
-    'shows the result of a finished update with exit code $exitCode',
+    'shows the result of a finished update with exit code $exitCode and stops polling',
     async ({ exitCode, status, className }) => {
-      mockUpdateLog.mockResolvedValueOnce({
-        exists: true,
-        offset: 0,
-        next_offset: 93,
-        text: `nodelite-update: started at 2026-09-25T13:47:37Z\nnodelite-update: finished exit=${exitCode} at 2026-09-25T13:47:38Z\n`,
-      });
-      const wrapper = await mountCard();
-      await wrapper.find('[data-test="view-update-log"]').trigger('click');
-      await flushPromises();
-      const badge = wrapper.find('[data-test="update-console-status"]');
-      expect(badge.text()).toBe(status);
-      expect(badge.classes()).toContain(className);
+      vi.useFakeTimers();
+      try {
+        mockUpdateLog.mockResolvedValueOnce({
+          exists: true,
+          offset: 0,
+          next_offset: 93,
+          text: `nodelite-update: started at 2026-09-25T13:47:37Z\nnodelite-update: finished exit=${exitCode} at 2026-09-25T13:47:38Z\n`,
+        });
+        const wrapper = await mountCard();
+        await wrapper.find('[data-test="view-update-log"]').trigger('click');
+        await flushPromises();
+        const badge = wrapper.find('[data-test="update-console-status"]');
+        expect(badge.text()).toBe(status);
+        expect(badge.classes()).toContain(className);
+        expect(wrapper.emitted('updated')).toBeUndefined();
+
+        await vi.advanceTimersByTimeAsync(10_000);
+        await flushPromises();
+        expect(mockUpdateLog).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     },
   );
 });

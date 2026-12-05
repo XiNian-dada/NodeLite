@@ -10,7 +10,10 @@ import NativeDialog from './NativeDialog.vue';
 type ConsoleStatus = 'idle' | 'waiting' | 'running' | 'success' | 'error';
 
 const props = defineProps<{ open: boolean }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{
+  close: [];
+  finished: [exitCode: number];
+}>();
 const { t } = useI18n();
 const titleId = useId();
 
@@ -24,7 +27,13 @@ const logEl = ref<HTMLElement | null>(null);
 const offset = ref(0);
 const lastRenderedText = ref('');
 const lastError = ref('');
+const streamStarted = ref(false);
+const expectNewRun = ref(false);
+const hasBaselineOffset = ref(false);
+const trackCompletion = ref(false);
+const ignoredFinishedOffset = ref<number | null>(null);
 let timer: number | null = null;
+let requestSeq = 0;
 
 function clearPollTimer(): void {
   if (timer == null) return;
@@ -67,17 +76,64 @@ function setText(text: string): void {
 
 function appendLine(text: string): void {
   const shouldFollow = isNearBottom();
-  const next = logText.value && lastRenderedText.value ? `${logText.value}\n${text}` : text;
+  const hasExisting = Boolean(logText.value && lastRenderedText.value);
+  const next = !hasExisting
+    ? text
+    : logText.value.endsWith('\n')
+      ? `${logText.value}${text}`
+      : `${logText.value}\n${text}`;
   logText.value = next;
   lastRenderedText.value = next;
   if (shouldFollow) void scrollToBottom();
 }
 
-function reset(): void {
+function appendChunk(chunk: string): void {
+  const shouldFollow = isNearBottom();
+  if (!streamStarted.value) {
+    streamStarted.value = true;
+    const hasPrefix = Boolean(logText.value && lastRenderedText.value);
+    const next = !hasPrefix
+      ? chunk
+      : logText.value.endsWith('\n')
+        ? `${logText.value}${chunk}`
+        : `${logText.value}\n${chunk}`;
+    setText(next);
+  } else if (lastError.value) {
+    // Keep client reconnect notices separated from resumed server stream bytes.
+    const next = logText.value.endsWith('\n')
+      ? `${logText.value}${chunk}`
+      : `${logText.value}\n${chunk}`;
+    setText(next);
+  } else {
+    setText(`${logText.value}${chunk}`);
+  }
+  if (shouldFollow) void scrollToBottom();
+}
+
+function reset(startOffset = 0): void {
   clearPollTimer();
-  offset.value = 0;
+  requestSeq += 1;
+  offset.value = Math.max(0, Math.floor(startOffset));
   lastError.value = '';
+  streamStarted.value = false;
+  expectNewRun.value = false;
+  hasBaselineOffset.value = false;
+  trackCompletion.value = false;
+  ignoredFinishedOffset.value = null;
   setText('');
+}
+
+function startUpdateSession(startOffset?: number): void {
+  const validOffset =
+    typeof startOffset === 'number' && Number.isFinite(startOffset) && startOffset >= 0;
+  reset(validOffset ? startOffset : 0);
+  expectNewRun.value = true;
+  hasBaselineOffset.value = validOffset;
+  trackCompletion.value = true;
+  appendLine(`[client] ${t('settings.version.update_started')}`);
+  setStatus('running', t('settings.version.console_status_running'));
+  setMeta(t('settings.version.console_connecting'));
+  void fetchLog({ reset: false, silent: true });
 }
 
 async function fetchLog(options: { reset?: boolean; silent?: boolean } = {}): Promise<void> {
@@ -85,6 +141,7 @@ async function fetchLog(options: { reset?: boolean; silent?: boolean } = {}): Pr
   const shouldReset = options.reset ?? false;
   if (shouldReset) reset();
 
+  const activeRequest = ++requestSeq;
   const shouldFollow = isNearBottom();
   followText.value = shouldFollow
     ? t('settings.version.console_following')
@@ -92,43 +149,95 @@ async function fetchLog(options: { reset?: boolean; silent?: boolean } = {}): Pr
 
   try {
     const body = await apiClient.serverUpdateLog(offset.value);
+    if (activeRequest !== requestSeq || !props.open) return;
+
     if (!body.exists) {
       if (!options.silent) {
         setStatus('idle', t('settings.version.console_status_idle'));
         setMeta(t('settings.version.console_empty'));
         if (!lastRenderedText.value) setText(t('settings.version.console_empty'));
       }
-      schedulePoll(2500);
+      if (expectNewRun.value) schedulePoll(1500);
       return;
     }
 
     const text = String(body.text || '');
-    const resetRequired = shouldReset || Number(body.offset || 0) < offset.value;
-    if (resetRequired) {
-      setText(text);
-    } else if (text) {
-      appendLine(text);
+    const bodyOffset = Number(body.offset || 0);
+    const nextOffset = Number(body.next_offset || 0);
+    const truncated = bodyOffset < offset.value;
+    const resetRequired = shouldReset || truncated;
+    const wasFirstFetch = !streamStarted.value;
+
+    if (truncated) {
+      ignoredFinishedOffset.value = null;
     }
 
-    offset.value = Number(body.next_offset || 0);
+    if (resetRequired) {
+      streamStarted.value = Boolean(text);
+      setText(text);
+    } else if (text) {
+      appendChunk(text);
+    }
+
+    offset.value = nextOffset;
     lastError.value = '';
+
+    if (ignoredFinishedOffset.value !== null && nextOffset > ignoredFinishedOffset.value) {
+      ignoredFinishedOffset.value = null;
+    }
+
     const finished = /(?:^|\n)nodelite-update: finished exit=(\d+) at \S+\s*$/.exec(logText.value);
+    const isStaleFinished =
+      Boolean(finished) &&
+      !hasBaselineOffset.value &&
+      ((expectNewRun.value && wasFirstFetch && bodyOffset === 0 && !truncated) ||
+        (ignoredFinishedOffset.value !== null && nextOffset <= ignoredFinishedOffset.value));
+
+    if (finished && isStaleFinished) {
+      ignoredFinishedOffset.value = nextOffset;
+      setStatus('running', t('settings.version.console_status_running'));
+      setMeta(
+        t('settings.version.console_loaded', {
+          size: fmtBytes(offset.value) ?? `${offset.value} B`,
+        }),
+      );
+      if (shouldFollow) void scrollToBottom();
+      schedulePoll(1500);
+      return;
+    }
+
     if (finished) {
-      const successful = finished[1] === '0';
+      const exitCode = Number(finished[1]);
+      const successful = exitCode === 0;
+      const shouldNotify = trackCompletion.value;
+      expectNewRun.value = false;
+      hasBaselineOffset.value = false;
+      trackCompletion.value = false;
+      ignoredFinishedOffset.value = null;
+      clearPollTimer();
       setStatus(
         successful ? 'success' : 'error',
         t(`settings.version.console_status_${successful ? 'success' : 'error'}`),
       );
-    } else {
-      setStatus('running', t('settings.version.console_status_running'));
+      setMeta(
+        t('settings.version.console_loaded', {
+          size: fmtBytes(offset.value) ?? `${offset.value} B`,
+        }),
+      );
+      if (shouldFollow) void scrollToBottom();
+      if (shouldNotify) emit('finished', exitCode);
+      return;
     }
+
+    trackCompletion.value = true;
+    setStatus('running', t('settings.version.console_status_running'));
     setMeta(
       t('settings.version.console_loaded', { size: fmtBytes(offset.value) ?? `${offset.value} B` }),
     );
     if (shouldFollow) void scrollToBottom();
     schedulePoll(1500);
   } catch (error) {
-    if (error instanceof ApiAbortError) return;
+    if (activeRequest !== requestSeq || !props.open || error instanceof ApiAbortError) return;
     const message = messageFromError(error, 'unknown');
     setStatus('error', t('settings.version.console_status_retrying'));
     setMeta(t('settings.version.console_fetch_failed', { error: message }));
@@ -143,6 +252,7 @@ async function fetchLog(options: { reset?: boolean; silent?: boolean } = {}): Pr
 
 function close(): void {
   clearPollTimer();
+  requestSeq += 1;
   emit('close');
 }
 
@@ -151,6 +261,7 @@ watch(
   (open) => {
     if (!open) {
       clearPollTimer();
+      requestSeq += 1;
       return;
     }
     if (!lastRenderedText.value) {
@@ -161,7 +272,10 @@ watch(
   },
 );
 
-onBeforeUnmount(clearPollTimer);
+onBeforeUnmount(() => {
+  clearPollTimer();
+  requestSeq += 1;
+});
 
 defineExpose({
   appendLine,
@@ -170,6 +284,7 @@ defineExpose({
   setMeta,
   setStatus,
   setText,
+  startUpdateSession,
 });
 </script>
 

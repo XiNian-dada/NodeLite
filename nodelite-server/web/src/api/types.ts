@@ -283,6 +283,10 @@ export interface SettingsActionResponse {
   message: string;
 }
 
+export interface StartServerUpdateResponse extends SettingsActionResponse {
+  log_offset?: number;
+}
+
 /** Legacy inline confirmation fields remain accepted by the server. */
 export interface ReauthPayload {
   current_password?: string;
