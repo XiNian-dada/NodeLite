@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, isNewerVersion, isStableVersionTag, normalizeVersionTag } from './version';
+import {
+  compareVersions,
+  isNewerVersion,
+  isStableVersionTag,
+  normalizeVersionTag,
+} from './version';
 
 describe('compareVersions', () => {
   it('orders by numeric segments', () => {
