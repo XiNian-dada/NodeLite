@@ -208,6 +208,13 @@ pub(crate) struct SettingsActionResponse {
     pub(crate) message: String,
 }
 
+#[derive(Debug, Serialize)]
+pub(crate) struct StartServerUpdateResponse {
+    pub(crate) ok: bool,
+    pub(crate) message: String,
+    pub(crate) log_offset: u64,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GenerateAgentInstallRequest {

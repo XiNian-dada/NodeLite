@@ -59,8 +59,8 @@ use types::{
     EnableTwoFactorRequest, GenerateAgentInstallRequest, GenerateAgentInstallResponse,
     NodeTokenRefreshResponse, ServerUpdateLogQuery, ServerUpdateLogResponse, ServerUpdateMode,
     SettingsActionResponse, SettingsAgentToken, SettingsAuth, SettingsResponse, SettingsUpdates,
-    StartPasskeyRegistrationRequest, StartServerUpdateRequest, TwoFactorSetupResponse,
-    UpdateNodeLocationOverrideRequest, UpdateNodeServiceMetadataRequest,
+    StartPasskeyRegistrationRequest, StartServerUpdateRequest, StartServerUpdateResponse,
+    TwoFactorSetupResponse, UpdateNodeLocationOverrideRequest, UpdateNodeServiceMetadataRequest,
 };
 
 pub(super) const MAX_UPDATE_LOG_CHUNK_BYTES: u64 = 128 * 1024;

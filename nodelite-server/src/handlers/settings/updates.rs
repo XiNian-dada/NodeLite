@@ -22,10 +22,11 @@ use super::security::{settings_confirmation_error_for_sensitive_action, settings
 use super::{
     MAX_UPDATE_LOG_CHUNK_BYTES, NodeTokenRefreshResponse, ServerUpdateLogQuery,
     ServerUpdateLogResponse, ServerUpdateMode, SettingsActionResponse, StartServerUpdateRequest,
-    UpdateLaunchMode, UpdateNodeLocationOverrideRequest, UpdateNodeServiceMetadataRequest,
-    is_writable_paths_subset_of_install_root, server_update_cache_dir, server_update_install_root,
-    server_update_log_path, server_update_shell_command, server_update_writable_paths,
-    settings_json_error, spawn_server_update_subprocess,
+    StartServerUpdateResponse, UpdateLaunchMode, UpdateNodeLocationOverrideRequest,
+    UpdateNodeServiceMetadataRequest, is_writable_paths_subset_of_install_root,
+    server_update_cache_dir, server_update_install_root, server_update_log_path,
+    server_update_shell_command, server_update_writable_paths, settings_json_error,
+    spawn_server_update_subprocess,
 };
 
 #[cfg(not(test))]
@@ -106,6 +107,10 @@ pub(crate) async fn start_server_update(
             "failed to check server update lock",
         );
     }
+    let log_offset = fs::metadata(&log_path)
+        .await
+        .map(|metadata| metadata.len())
+        .unwrap_or(0);
     let unit_name = "nodelite-server-web-update";
     match spawn_server_update_subprocess(unit_name, &command, &writable_paths).await {
         Ok(launch_mode) => {
@@ -119,9 +124,10 @@ pub(crate) async fn start_server_update(
             );
             (
                 StatusCode::ACCEPTED,
-                Json(SettingsActionResponse {
+                Json(StartServerUpdateResponse {
                     ok: true,
                     message: "server update started; the service may restart shortly".to_string(),
+                    log_offset,
                 }),
             )
                 .into_response()
